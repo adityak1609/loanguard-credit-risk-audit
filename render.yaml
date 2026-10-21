@@ -1,0 +1,36 @@
+# Provision from Render's Blueprint dashboard; see docs/OPERATIONS.md.
+# Starter services incur hosting charges. No resources are created by this file alone.
+services:
+  - type: web
+    name: loanguard-api
+    runtime: docker
+    plan: starter
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    dockerCommand: sh -c 'uvicorn loanguard.api:app --host 0.0.0.0 --port "${PORT:-8000}"'
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: API_KEY
+        generateValue: true
+      - key: MONITORING_API_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "120"
+  - type: web
+    name: loanguard-app
+    runtime: docker
+    plan: starter
+    autoDeployTrigger: "off"
+    healthCheckPath: /_stcore/health
+    dockerCommand: sh -c 'streamlit run streamlit_app.py --server.address=0.0.0.0 --server.port="${PORT:-8501}" --server.headless=true'
+    envVars:
+      - key: API_URL
+        sync: false
+      - key: API_KEY
+        fromService:
+          type: web
+          name: loanguard-api
+          envVarKey: API_KEY

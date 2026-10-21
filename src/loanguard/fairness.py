@@ -81,6 +81,8 @@ def audit_summary(reports: dict[str, pd.DataFrame]) -> dict:
         minimum = (
             float(report["adverse_impact_ratio"].min()) if len(report) else None
         )
+        if minimum is not None and not np.isfinite(minimum):
+            minimum = None
         proxies[name] = {
             "groups_analyzed": int(len(report)),
             "minimum_adverse_impact_ratio": minimum,

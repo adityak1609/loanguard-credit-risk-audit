@@ -1,0 +1,8 @@
+# Preserve exact bytes of artifacts whose SHA-256 hashes are in the manifest.
+processed/booster.txt -text
+processed/calibration.json -text
+processed/feature_spec.json -text
+processed/training_profile.json -text
+processed/portfolio_sample.csv -text
+processed/validation_bins.csv -text
+*.gif binary

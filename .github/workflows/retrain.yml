@@ -1,0 +1,50 @@
+name: Candidate evaluation
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 1 * *"
+permissions:
+  contents: read
+jobs:
+  candidate:
+    # Enable only after configuring a private prepared-data URL and SHA-256 secret.
+    if: vars.RETRAIN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Download and verify prepared training data
+        env:
+          TRAINING_DATA_URL: ${{ secrets.TRAINING_DATA_URL }}
+          TRAINING_DATA_SHA256: ${{ secrets.TRAINING_DATA_SHA256 }}
+        run: |
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          import requests
+          url = os.environ["TRAINING_DATA_URL"]
+          if not url.startswith("https://"):
+              raise SystemExit("Training data requires HTTPS")
+          path = Path("processed/loans.parquet")
+          with requests.get(url, stream=True, timeout=120) as response:
+              response.raise_for_status()
+              with path.open("wb") as output:
+                  for chunk in response.iter_content(1024 * 1024):
+                      output.write(chunk)
+          if hashlib.file_digest(path.open("rb"), "sha256").hexdigest() != os.environ["TRAINING_DATA_SHA256"]:
+              raise SystemExit("Training data checksum mismatch")
+          PY
+      - name: Train and evaluate without promotion
+        run: python scripts/retrain_candidate.py --output models/candidates/run
+      - name: Open report in workflow summary
+        run: cat models/candidates/run/evaluation.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ github.run_id }}
+          path: models/candidates/run/
+          retention-days: 14

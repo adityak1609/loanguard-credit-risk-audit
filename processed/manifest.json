@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "model_version": "loanguard-v1",
+  "created_at": "2026-10-19T18:42:41.919284+00:00",
+  "target": "Terminal default status among resolved historical loans",
+  "intended_use": "Research demo; not a production lending decision",
+  "training_window": {
+    "start": "2007-07-01",
+    "end": "2018-12-01",
+    "split": "70/15/15 random stratified, seed 42",
+    "training_rows": 941745,
+    "resolved_rows": 1345350,
+    "validation_rows": 201802,
+    "test_rows": 201803
+  },
+  "metrics": {
+    "auc": 0.7242264603154807,
+    "average_precision": 0.38976126243564435,
+    "base_rate": 0.19965015386292573,
+    "brier": 0.14276845165043597,
+    "ece": 0.0018833686094708135,
+    "mean_predicted": 0.20039277580803663,
+    "observed_rate": 0.19965015386292573
+  },
+  "thresholds": {
+    "approve_below": 0.41000000000000003,
+    "decline_at": 0.61,
+    "economic_midpoint": 0.51
+  },
+  "review_policy": {
+    "method": "Validation cost-threshold bins within 1% of minimum loss",
+    "tolerance": 0.01,
+    "validation_only": true,
+    "note": "Review band is a policy uncertainty band; review efficacy is not measured."
+  },
+  "input_ranges": {
+    "loan_amnt": {
+      "low": 1500.0,
+      "high": 35000.0
+    },
+    "annual_inc": {
+      "low": 18000.0,
+      "high": 253000.0
+    },
+    "dti": {
+      "low": 1.79,
+      "high": 38.46
+    },
+    "emp_length": {
+      "low": 0.0,
+      "high": 10.0
+    },
+    "fico_range_low": {
+      "low": 660.0,
+      "high": 800.0
+    },
+    "open_acc": {
+      "low": 3.0,
+      "high": 29.0
+    },
+    "revol_util": {
+      "low": 1.1,
+      "high": 98.2
+    },
+    "revol_bal": {
+      "low": 169.0,
+      "high": 94882.35999999964
+    },
+    "mort_acc": {
+      "low": 0.0,
+      "high": 8.0
+    },
+    "pub_rec": {
+      "low": 0.0,
+      "high": 2.0
+    },
+    "total_acc": {
+      "low": 5.0,
+      "high": 61.0
+    },
+    "delinq_2yrs": {
+      "low": 0.0,
+      "high": 4.0
+    },
+    "inq_last_6mths": {
+      "low": 0.0,
+      "high": 4.0
+    },
+    "installment": {
+      "low": 53.01,
+      "high": 1223.43
+    },
+    "loan_to_income": {
+      "low": 0.025510204081632654,
+      "high": 0.5
+    },
+    "installment_to_monthly_income": {
+      "low": 0.01018116767607986,
+      "high": 0.1994799157894736
+    },
+    "revol_bal_to_income": {
+      "low": 0.002509090909090909,
+      "high": 0.9466953357001965
+    },
+    "log_annual_inc": {
+      "low": 9.798182590890704,
+      "high": 12.441148720271016
+    },
+    "credit_history_years": {
+      "low": 3.8329911019849416,
+      "high": 39.75085557837098
+    },
+    "term_months": {
+      "low": 36.0,
+      "high": 60.0
+    },
+    "grade": {
+      "low": 1.0,
+      "high": 6.0
+    },
+    "sub_grade": {
+      "low": 6.0,
+      "high": 34.0
+    },
+    "int_rate": {
+      "low": 5.32,
+      "high": 26.3
+    }
+  },
+  "interest_ranges_by_grade": {
+    "1": [
+      5.32,
+      8.9
+    ],
+    "2": [
+      8.18,
+      14.09
+    ],
+    "3": [
+      11.99,
+      17.27
+    ],
+    "4": [
+      15.28,
+      21.49
+    ],
+    "5": [
+      16.82,
+      26.3
+    ],
+    "6": [
+      18.62,
+      30.75
+    ],
+    "7": [
+      20.48,
+      30.99
+    ]
+  },
+  "runtime_versions": {
+    "lightgbm": "4.7.0",
+    "numpy": "2.5.3",
+    "scikit-learn": "1.9.1"
+  },
+  "artifacts": {
+    "booster.txt": "7290043345c000165ef3febb9fe850b8c309c0b75ebf0b0f9c8f2d1018b3b122",
+    "calibration.json": "05711372b3bcb1fc21dd9ebb25c3efdfd6f72666ceba3d5b7befc42c05e5f94a",
+    "feature_spec.json": "42ae003999a3381cdbb95baaf030d03ea02a2069e15d7da4914b512a7de46c79",
+    "training_profile.json": "4f3b9b3ec9f11807066211bca1226eba9e6943be731c38f775748b93ab2c239c",
+    "portfolio_sample.csv": "ee309b7754bf6eacb6568df94bad87fc7b519554c2468d053d8e6235bc320149",
+    "validation_bins.csv": "ba9dfd791965501c4fa12cf3439a9596a8ad3f13c45ee38d77274bbd571ba1bc"
+  }
+}

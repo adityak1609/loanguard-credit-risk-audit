@@ -1,0 +1,8 @@
+{
+  "champion": "loanguard-v1",
+  "challenger": null,
+  "previous": null,
+  "versions": {
+    "loanguard-v1": "../processed/manifest.json"
+  }
+}

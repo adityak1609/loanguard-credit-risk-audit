@@ -2,15 +2,36 @@
 
 [![CI](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/)
 
-**[Try the live app](https://loan-d-qwshwdrewxtufmpqexbqd3.streamlit.app/)** ·
+**[Run the application](#run-the-app)** · **[Deploy and operate](docs/OPERATIONS.md)** ·
 **[Read the model card](MODEL_CARD.md)** ·
 **[See the technical details](TECHNICAL.md)**
 
 LoanGuard is an audit of a credit-default model trained on more than 1.35 million
 LendingClub loans. The goal is not simply to produce a high score. It is to check
-whether the score is honest, usable, and reproducible.
+whether the score is honest, usable, and reproducible. The application includes
+individual assessment, batch scoring, a portfolio simulator, audit reports, and
+live monitoring in a white-and-blue workspace.
+
+![LoanGuard API walkthrough using real local responses](docs/demo.gif)
+
+```mermaid
+flowchart LR
+    User[Streamlit workspace] --> API[FastAPI + shared validation]
+    API --> Service[Scoring service]
+    Registry[Versioned manifest + hashes] --> Service
+    Service --> Model[Native LightGBM + calibration + cached SHAP]
+    Service --> DB[(PostgreSQL telemetry)]
+    DB --> Monitoring[PSI + geographic screen]
+    Monitoring --> API
+    Reports[Historical audit + sample portfolio] --> API
+    Candidate[Scheduled candidate evaluation] --> Review[Human review]
+    Review --> Registry
+```
+
+The GIF is a rendered API walkthrough, not a browser recording. The new hosted
+deployment requires configuration described in the operations guide.
 
 ## Results in 10 seconds
 
@@ -80,11 +101,32 @@ fairness assessment because the dataset has no protected-class labels.
 ## Run the app
 
 The trained artifacts are included, so the demo does not require the raw dataset.
+Use Python 3.14 and run both processes in separate terminals:
 
 ```bash
 pip install -r requirements.txt
+python -m uvicorn loanguard.api:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+```bash
 streamlit run streamlit_app.py
 ```
+
+Open the UI at **http://localhost:8501** and OpenAPI docs at **http://localhost:8000/docs**.
+Local logs persist in SQLite. The Streamlit process calls the API and does not load
+the model itself. Metrics, thresholds and model version come from its verified manifest.
+
+### Run with Docker
+
+Copy `.env.example` to `.env`, replace the placeholder secrets, then run:
+
+```bash
+docker compose up --build
+```
+
+This starts the API, Streamlit and PostgreSQL with a persistent volume.
+See [operations](docs/OPERATIONS.md) for Render setup, API keys, monitoring,
+candidate evaluation, shadow scoring, promotion and rollback commands.
 
 ## Reproduce the analysis
 
@@ -96,6 +138,7 @@ and place it in the repository root.
 python scripts/prepare_data.py
 python scripts/run_baselines.py
 python scripts/train_calibrate.py
+python scripts/build_serving_bundle.py
 python scripts/temporal_validation.py
 python scripts/horizon_validation.py
 python scripts/drift_diagnosis.py
@@ -115,7 +158,10 @@ ruff check src scripts tests streamlit_app.py
 
 The test suite covers feature engineering, train/serve parity, leakage guards,
 target construction, calibration, cost-threshold math, drift utilities, and fairness
-reporting. GitHub Actions runs tests and linting on every push and pull request.
+reporting, native-model parity, HTTP validation, batch errors, telemetry persistence,
+registry rollback, and Streamlit pages. GitHub Actions runs lint/tests, builds the
+containers and smoke-tests API/UI with PostgreSQL. Once configured, main-branch
+updates deploy the tested revision to Render and smoke-test the live endpoints.
 
 ## Repository guide
 

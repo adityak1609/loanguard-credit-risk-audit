@@ -74,6 +74,23 @@ class FeatureSpec:
     categorical: list[str]
     columns: list[str] = field(default_factory=list)
 
+    def request_fields(self) -> set[str]:
+        """Raw application inputs needed by this fitted feature contract."""
+        dependencies = {
+            "sub_grade": {"grade", "sub_grade_n"},
+            "installment": {"loan_amnt", "int_rate", "term_months"},
+            "loan_to_income": {"loan_amnt", "annual_inc"},
+            "installment_to_monthly_income": {
+                "loan_amnt", "int_rate", "term_months", "annual_inc"
+            },
+            "revol_bal_to_income": {"revol_bal", "annual_inc"},
+            "log_annual_inc": {"annual_inc"},
+        }
+        fields = set()
+        for name in self.numeric + self.categorical:
+            fields.update(dependencies.get(name, {name}))
+        return fields
+
     @classmethod
     def build(cls, name: str, df: pd.DataFrame) -> "FeatureSpec":
         numeric, categorical = FEATURE_SETS[name]

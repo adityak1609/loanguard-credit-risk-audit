@@ -1,8 +1,20 @@
 {
   "threshold": 0.51,
-  "trained_on": "random split, all years",
+  "manifest": "manifest.json",
+  "model_version": "loanguard-v1",
+  "metrics": {
+    "auc": 0.7242264603154807,
+    "average_precision": 0.38976126243564435,
+    "base_rate": 0.19965015386292573,
+    "brier": 0.14276845165043597,
+    "ece": 0.0018833686094708135,
+    "mean_predicted": 0.20039277580803663,
+    "observed_rate": 0.19965015386292573
+  },
+  "trained_on": "70/15/15 random stratified, seed 42",
   "artifact_versions": {
     "lightgbm": "4.7.0",
-    "scikit_learn": "1.9.1"
+    "numpy": "2.5.3",
+    "scikit-learn": "1.9.1"
   }
 }

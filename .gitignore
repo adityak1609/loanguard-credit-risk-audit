@@ -22,5 +22,15 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 .venv/
+runtime/
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.lock
+models/candidates/
+tmp/
 
 # reports/ is deliberately tracked: those files are the result of the analysis.
