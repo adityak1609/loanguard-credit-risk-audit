@@ -10,7 +10,7 @@ from ..charts import show
 from ..components import formatted, money_millions, source, unavailable
 from ..data import field, report
 from ..labels import FEATURE_LABELS, MODEL_LABELS
-from ..theme import ACCENT, BASELINE, DECLINE, INK
+from ..theme import ACCENT, BASELINE, DECLINE, INK, REPO
 
 
 @contextmanager
@@ -18,18 +18,22 @@ def evidence(key, question, sources, command, method):
     with st.container(border=True, key=f"evidence_{key}"):
         st.header(question)
         yield
-        source(f"reports/{sources[0]}")
-        with st.expander("How we know"):
+        primary = sources[0]
+        source(f"reports/{primary}", primary)
+        with st.expander("Method and reproduction"):
             st.write(method)
             st.code(command, language="bash")
-            for path in sources[1:]:
-                source(f"reports/{path}")
+            if len(sources) > 1:
+                st.markdown(" · ".join(f"[{path}]({REPO}/blob/main/reports/{path})" for path in sources[1:]))
 
 
 def finding(value, copy, *, adverse=False):
     style = " adverse" if adverse else ""
-    st.markdown(f'<p class="evidence-number{style}">{escape(value)}</p>', unsafe_allow_html=True)
-    st.write(copy)
+    st.markdown(
+        f'<div class="audit-finding"><span class="evidence-number{style}">{escape(value)}</span>'
+        f'<p class="audit-summary">{escape(copy)}</p></div>',
+        unsafe_allow_html=True,
+    )
 
 
 def bars(frame, category, measure, palette, *, fmt=".3f", height=165, domain=None):
@@ -68,7 +72,7 @@ def baselines():
         finding(formatted(delta, "+.3f"), "AUC gain over the incumbent scorecard on this historical split."
                 if delta is not None else "The comparison requires both model rows.")
         show(bars(frame.dropna(subset=["Model"]), "Model", "auc", None, domain=[0, 1]),
-             "Borrower data adds ranking signal", "Held-out AUC by model.", height=165)
+             "Held-out AUC by model", "Ranking performance on the same set of loans.", height=165)
 
 
 def calibration():
@@ -80,13 +84,15 @@ def calibration():
                   "Points represent bins of different sizes."):
         variants = {"Calibrated": ("reliability_calibrated.csv", "unweighted_isotonic", ACCENT),
                     "Class-weighted": ("reliability_weighted.csv", "weighted_raw", DECLINE)}
+        summary = st.container()
         choice = st.radio("Probability variant", list(variants), horizontal=True)
         file, name, color = variants[choice]
         frame = report(file, "mean_predicted", "observed_rate", "n")
         metrics = report("calibration.csv", "variant", "ece")
         selected = None if metrics is None else metrics.loc[metrics.variant.eq(name), "ece"]
         error = None if selected is None or selected.empty else float(selected.iloc[0])
-        finding(formatted(error, ".3f"), "Expected calibration error, weighted by the number of loans in each bin.")
+        with summary:
+            finding(formatted(error, ".3f"), "Average gap between predicted and observed rates, weighted by loan count.")
         if frame is None:
             unavailable(cmd)
             return
@@ -103,7 +109,7 @@ def calibration():
             x=x, y=y, tooltip=[alt.Tooltip("Predicted:Q", format=".1%"),
                                 alt.Tooltip("Observed:Q", format=".1%"), "Loans:Q"],
         )
-        title = "Calibrated estimates track observed rates" if choice == "Calibrated" else "Class weighting overstates average risk"
+        title = "Observed default rate by predicted probability"
         show(perfect + actual + reference, title,
              "Predicted versus observed default rate. Diagonal shows perfect calibration.")
 
@@ -153,6 +159,7 @@ def economics():
         if sensitivity is None:
             unavailable(cmd, "Loss sensitivity")
             return
+        st.markdown("**How sensitive is the result to losses?**")
         choice = st.select_slider("Loss given default", list(sensitivity.lgd),
                                   format_func=lambda x: f"{x:.1%}", help="Share of principal lost when a loan defaults.")
         row = sensitivity.loc[sensitivity.lgd.eq(choice)].iloc[0]
@@ -202,9 +209,9 @@ def vintage():
             chart += alt.Chart(final_year).mark_text(
                 text=name, align="right", dx=-4, dy=-9, color=color,
             ).encode(x=x, y=y)
-        show(chart, "Late vintages diverge when only resolved loans count",
+        show(chart, "Default rates by origination year",
              "Red is resolved only. Blue uses a fixed observation window.")
-        st.caption("Resolved only (red) · Fixed window (blue). The targets measure different default windows.")
+        st.caption("Each line uses a different definition of default.")
 
 
 def leakage():
@@ -281,19 +288,25 @@ def fairness():
         summary = report("fairness_summary.json")
         limit = field(summary, "screening_threshold")
         scopes = {"State": ("addr_state", "fairness_addr_state.csv"), "Masked ZIP": ("zip_code", "fairness_zip_code.csv")}
+        hero = st.container()
         scope = st.radio("Geographic proxy", list(scopes), horizontal=True)
         key, file = scopes[scope]
         minimum = field(summary, "proxies", key, "minimum_adverse_impact_ratio")
         count = field(summary, "proxies", key, "groups_analyzed")
-        finding(formatted(minimum, ".3f"), f"Lowest approval ratio among {formatted(count, ',.0f')} analyzed groups. "
-                "Low-rejection geographic proxy screen only.")
+        with hero:
+            finding(
+                formatted(minimum, ".3f"),
+                f"Lowest approval ratio among {formatted(count, ',.0f')} groups in the geographic proxy screen.",
+            )
         frame = report(file, "group", "adverse_impact_ratio", "approval_rate", "n")
         if frame is None:
             unavailable(cmd, "Group results")
             return
+        lower = min(float(frame.adverse_impact_ratio.min()), limit if limit is not None else 1.0)
+        approval_scale = alt.Scale(domain=[max(0., lower - .05), 1.025], nice=False)
         points = alt.Chart(frame).mark_circle(size=45, opacity=.75).encode(
             x=alt.X("adverse_impact_ratio:Q", title="Relative approval rate",
-                    scale=alt.Scale(domain=[0, 1.03]), axis=alt.Axis(format=".2f")),
+                    scale=approval_scale, axis=alt.Axis(format=".2f")),
             y=alt.Y("n:Q", title="Loans in group", scale=alt.Scale(type="log")),
             color=alt.condition(alt.datum.adverse_impact_ratio < limit, alt.value(DECLINE), alt.value(ACCENT))
             if limit is not None else alt.value(ACCENT),
@@ -304,15 +317,16 @@ def fairness():
         if limit is not None:
             line = alt.Chart(pd.DataFrame({"reference": [limit]})).mark_rule(
                 color=DECLINE, strokeDash=[5, 3], strokeWidth=2,
-            ).encode(x="reference:Q")
+            ).encode(x=alt.X("reference:Q", scale=approval_scale))
             points += line
-            st.caption(f"Dashed screening line at {limit:.2f}.")
-        show(points, "Group approvals cluster near the highest approval rate",
+        show(points, f"{scope} approval ratios by group size",
              "Approval ratio versus group sample size. Each dot is a state or masked ZIP group.")
+        if limit is not None:
+            st.caption(f"The dashed line marks the {limit:.2f} screening cutoff. The horizontal axis is zoomed.")
 
 
 def render():
     st.title("The evidence behind the score")
-    st.write("Seven checks trace the model from rankings and probabilities to costs, drift, and geographic outcomes.")
+    st.write("How the model ranks risk, how its estimates hold up over time, and where the evidence ends.")
     for card in (baselines, calibration, economics, vintage, leakage, drift, fairness):
         card()

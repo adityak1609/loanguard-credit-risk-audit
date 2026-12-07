@@ -12,7 +12,7 @@ from ..charts import show
 from ..components import formatted, metric_tile, money_millions, unavailable
 from ..data import field, load_model, report, serving_config
 from ..labels import FEATURE_LABELS, category_label, driver_label
-from ..theme import ACCENT, APPROVE, DECLINE, INK, REVIEW
+from ..theme import APPROVE, DECLINE, REVIEW
 
 DEFAULT = "Prime"
 PRESETS = {
@@ -40,7 +40,7 @@ SLIDER_WINDOWS = {
     "int_rate": (0, 40), "dti": (0, 80), "revol_util": (0, 150),
 }
 GROUPS = {
-    "Loan": ("loan_amnt", "int_rate", "term_months", "grade", "sub_grade_n", "purpose"),
+    "Pricing and purpose": ("int_rate", "grade", "sub_grade_n", "purpose"),
     "Borrower": ("annual_inc", "dti", "emp_length", "home_ownership", "verification_status"),
     "Credit file": ("fico_range_low", "revol_util"),
 }
@@ -110,8 +110,9 @@ def input_widget(name):
                          format=fmt, help=help_text, key=key)
     if name == "term_months" or name == "sub_grade_n":
         choices = f["enum"] if name == "term_months" else list(range(f["minimum"], f["maximum"] + 1))
+        format_choice = (lambda months: f"{months} mo") if name == "term_months" else str
         return st.segmented_control(label, choices, help=ENUM_HELP[name], key=key,
-                                    required=True)
+                                    required=True, format_func=format_choice)
     if "enum" in f:
         return st.selectbox(label, f["enum"], format_func=category_label,
                             help=ENUM_HELP[name], key=key)
@@ -120,14 +121,22 @@ def input_widget(name):
                            help=MORE.get(name) or ENUM_HELP.get(name), key=key)
 
 
+def preset_panel():
+    current = {field: st.session_state[f"score_{field}"] for field in EXAMPLE}
+    with st.container(key="score_presets"):
+        st.markdown("**Sample applications**")
+        for column, (name, preset) in zip(st.columns(3, gap="small"), PRESETS.items()):
+            column.button(name, key=f"preset_{name}", on_click=select_preset, args=(name,),
+                          type="primary" if current == preset else "secondary", width="stretch")
+
+
 def input_panel():
-    st.subheader("Try an application")
-    for column, name in zip(st.columns(3), PRESETS):
-        column.button(name, on_click=select_preset, args=(name,), width="stretch")
-    profile = st.session_state.score_profile
-    for name in EXAMPLE:
-        st.session_state.setdefault(f"score_{name}", profile[name])
+    st.subheader("Application inputs")
     result = {}
+    with st.container(key="primary_inputs"):
+        for column, name in zip(st.columns([1.35, 1], gap="small"), ("loan_amnt", "term_months")):
+            with column:
+                result[name] = input_widget(name)
     for group, names in GROUPS.items():
         with st.expander(group):
             for name in names:
@@ -135,6 +144,7 @@ def input_panel():
     with st.expander("More details"):
         for name in MORE:
             result[name] = input_widget(name)
+        typical_hints(result)
     return result
 
 
@@ -149,38 +159,39 @@ def sync_scenario(inputs):
 
 def risk_ruler(probability, base_rate, threshold, interval):
     review_start = threshold * REVIEW_FRACTION
-    zones = pd.DataFrame([
-        {"start": 0, "end": review_start, "color": APPROVE, "zone": "Approve"},
-        {"start": review_start, "end": threshold, "color": REVIEW, "zone": "Manual review"},
-        {"start": threshold, "end": 1, "color": DECLINE, "zone": "Decline"},
-    ])
-    axis = alt.Axis(title=None, format="%", values=[0, .25, .5, .75, 1])
-    x = alt.X("start:Q", scale=alt.Scale(domain=[0, 1]), axis=axis)
-    scale = alt.Chart(zones).mark_rect(y=28, y2=41, opacity=.85).encode(
-        x=x, x2="end:Q", color=alt.Color("color:N", scale=None), tooltip=["zone:N"],
+    base = formatted(base_rate, ".1%")
+    base_marker = "" if base == "Not available" else (
+        f'<span class="ruler-pin ruler-base" style="--at:{base_rate:.4%}"></span>'
     )
-    markers = [
-        {"value": probability, "marker": "This application", "color": INK},
-        {"value": threshold, "marker": "Cost cutoff", "color": DECLINE},
-    ]
-    if base_rate is not None:
-        markers.append({"value": base_rate, "marker": "Historical base rate", "color": ACCENT})
-    rules = alt.Chart(pd.DataFrame(markers)).mark_rule(y=16, y2=53, strokeWidth=2.5).encode(
-        x=alt.X("value:Q", axis=axis), color=alt.Color("color:N", scale=None),
-        tooltip=["marker:N", alt.Tooltip("value:Q", format=".1%")],
-    )
-    chart = scale + rules
-    band_text = "Near-optimal band unavailable."
+    band_marker, band_label = "", "Not available"
     if isinstance(interval, list) and len(interval) == 2 and all(isinstance(x, (int, float)) for x in interval):
-        band = alt.Chart(pd.DataFrame([{"lo": interval[0], "hi": interval[1]}])).mark_rect(
-            color=ACCENT, opacity=.72, y=4, y2=11,
-        ).encode(x="lo:Q", x2="hi:Q")
-        chart = chart + band
-        band_text = f"Near-optimal cost band {interval[0]:.0%}–{interval[1]:.0%}."
-    show(chart, "Risk ruler", "Decision zones and reference marks on a probability scale.", height=58)
-    st.caption(f"Application {probability:.1%} · Base rate {formatted(base_rate, '.1%')} · "
-               f"Cost cutoff {threshold:.0%}")
-    st.caption(f"Review {review_start:.1%} to below {threshold:.0%}. {band_text}")
+        lo, hi = interval
+        if 0 <= lo <= hi <= 1:
+            band_marker = f'<span class="ruler-band" style="--start:{lo:.4%};--end:{hi:.4%}"></span>'
+            band_label = f"{lo:.0%}–{hi:.0%}"
+    labels = [
+        ("probability", "This score", f"{probability:.1%}"),
+        ("base", "Historical rate", base),
+        ("cutoff", "Cost cutoff", f"{threshold:.0%}"),
+        ("band", "Near-optimal cost band", band_label),
+    ]
+    key = "".join(
+        f'<div><dt><span class="ruler-swatch {kind}"></span>{label}</dt><dd>{value}</dd></div>'
+        for kind, label, value in labels
+    )
+    st.markdown(
+        '<section class="risk-ruler" aria-label="Risk ruler"><h3>Risk ruler</h3>'
+        '<div class="ruler-plot" aria-hidden="true">'
+        f'<span class="ruler-track" style="--review:{review_start:.4%};--cutoff:{threshold:.4%}"></span>'
+        f'{band_marker}{base_marker}'
+        f'<span class="ruler-pin ruler-cutoff" style="--at:{threshold:.4%}"></span>'
+        f'<span class="ruler-pin ruler-probability" style="--at:{probability:.4%}"></span>'
+        '<div class="ruler-ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>'
+        f'</div><dl class="ruler-key">{key}</dl>'
+        f'<p class="ruler-note">Illustrative review starts at {review_start:.1%}. The historical policy uses one cutoff.</p>'
+        '</section>',
+        unsafe_allow_html=True,
+    )
 
 
 def driver_chart(prediction, inputs):
@@ -259,15 +270,20 @@ def render_verdict(result, inputs, config):
         st.session_state.score_delta = None if previous is None else probability - previous[1]
         st.session_state.score_previous = current
     delta = st.session_state.get("score_delta")
-    st.markdown(f'<p class="decision-label" style="color:{color}">{name}</p>', unsafe_allow_html=True)
-    st.write(reason)
-    st.markdown(f'<p class="evidence-number probability">{probability:.1%}</p>', unsafe_allow_html=True)
-    st.caption(f"About {round(probability * 100)} in 100 similar resolved loans would default, by the model estimate.")
-    st.caption("First score" if delta is None else f"{delta * 100:+.1f} percentage points vs previous score")
+    delta_label = "" if delta is None else (
+        f'<span class="score-delta">{delta * 100:+.1f} pp vs previous</span>'
+    )
+    st.markdown(
+        '<div class="score-headline"><h2>Estimated default risk</h2>'
+        f'<span class="decision-label" style="color:{color}">{name}</span></div>'
+        f'<div class="score-estimate"><div class="evidence-number probability">{probability:.1%}</div>'
+        f'{delta_label}</div>'
+        f'<p class="score-context">About {round(probability * 100)} in 100 similar resolved loans would default.</p>'
+        f'<p class="score-reason">{reason}</p>',
+        unsafe_allow_html=True,
+    )
     risk_ruler(probability, field(config, "metrics", "base_rate"), threshold,
                field(report("decision.json"), "val", "flat_region"))
-    st.caption("The review band is a display convention at 60% of the cutoff. Historical approvals use one cutoff.")
-    typical_hints(inputs)
 
 
 def render_stakes(result, inputs):
@@ -278,9 +294,12 @@ def render_stakes(result, inputs):
         "Scheduled interest": f"${max(0, payment * inputs['term_months'] - inputs['loan_amnt']):,.0f}",
         "Loss if it defaults": f"${lgd * inputs['loan_amnt']:,.0f}" if lgd is not None else "Not available",
     }
-    for column, (label, value) in zip(st.columns(3), stakes.items()):
-        column.metric(label, value)
-    st.caption(f"Historical loss given default (share of principal lost) {formatted(lgd, '.1%')}.")
+    st.subheader("Loan economics")
+    rows = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in stakes.items())
+    st.markdown(f'<dl class="loan-economics">{rows}</dl>', unsafe_allow_html=True)
+    assumption = formatted(lgd, ".1%")
+    st.caption("The historical loss assumption is unavailable." if lgd is None
+               else f"The loss estimate assumes that {assumption} of principal is lost on default.")
 
 
 def render_sensitivity(model, inputs, probability):
@@ -297,9 +316,12 @@ def render_sensitivity(model, inputs, probability):
 def score_tool():
     if "score_profile" not in st.session_state:
         st.session_state.score_profile = application_from_query(st.query_params)
+    for name in EXAMPLE:
+        st.session_state.setdefault(f"score_{name}", st.session_state.score_profile[name])
+    preset_panel()
     with st.container(key="score_tool"):
         verdict_column, edit_column = st.columns([1.15, 1], gap="medium")
-        with edit_column:
+        with edit_column, st.container(border=True, key="score_editor"):
             inputs = input_panel()
         with verdict_column, st.container(border=True, key="score_verdict"):
             try:
@@ -322,10 +344,13 @@ def score_tool():
                 unavailable("python scripts/build_serving_bundle.py", "The scoring bundle")
                 return
             render_verdict(result, inputs, config)
-    with st.container(border=True, key="score_drivers"):
-        driver_chart(result, inputs)
-        render_sensitivity(model, inputs, result["probability"])
-        render_stakes(result, inputs)
+    with st.container(key="score_details"):
+        drivers, stakes = st.columns([1.65, 1], gap="medium")
+        with drivers, st.container(border=True, key="score_drivers"):
+            driver_chart(result, inputs)
+            render_sensitivity(model, inputs, result["probability"])
+        with stakes, st.container(border=True, key="score_economics"):
+            render_stakes(result, inputs)
 
 
 def render():
@@ -334,19 +359,21 @@ def render():
     decision = report("decision.json")
     horizon = report("horizon_validation.json")
     honest = field(config, "metrics", "auc")
-    leaky = formatted(field(leakage, "leaky_auc"), ".4f")
+    leaky = field(leakage, "leaky_auc")
     tiles = [
         (formatted(honest, ".3f"), "Honest AUC",
-         f"With post-loan inputs, AUC rises to {leaky}.", "processed/serving_config.json"),
+         f"With post-loan inputs, AUC rises to {leaky:.4f}." if leaky is not None else "Leakage comparison unavailable.",
+         "processed/serving_config.json", "Model metrics"),
         (formatted(field(config, "metrics", "ece"), ".3f"), "Calibration error",
-         "Average gap between forecast and observed rates.", "processed/serving_config.json"),
+         "Gap between predicted and observed rates.", "processed/serving_config.json", "Model metrics"),
         (money_millions(field(decision, "test", "savings_vs_approve_all")), "Estimated loss avoided",
-         "Versus approving all test loans at the audit’s loss assumption.", "reports/decision.json"),
+         "Compared with approving all test loans.", "reports/decision.json", "Cost analysis"),
         (formatted(field(horizon, "auc_drop"), ".3f"), "Fixed-window drift",
-         "AUC drops even with equal observation windows.", "reports/horizon_validation.json"),
+         "AUC drop with equal observation windows.", "reports/horizon_validation.json", "Time validation"),
     ]
-    st.title("Can you trust this credit score?")
-    st.write("Explore a synthetic application in this audit of resolved LendingClub loans.")
+    with st.container(key="score_intro"):
+        st.title("Explore a loan score")
+        st.write("Score a synthetic loan and explore the audit behind the estimate.")
     with st.container(key="score_kpis"):
         for column, tile in zip(st.columns(4, gap="small"), tiles):
             with column:

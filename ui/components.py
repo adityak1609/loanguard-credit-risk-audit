@@ -15,8 +15,8 @@ def money_millions(value):
     return "Not available" if value is None else f"${value / 1e6:,.2f}M"
 
 
-def source(path):
-    st.markdown(f'<a class="source-link" href="{REPO}/blob/main/{path}">{path}</a>',
+def source(path, label):
+    st.markdown(f'<a class="source-link" href="{REPO}/blob/main/{path}">{html.escape(label)}</a>',
                 unsafe_allow_html=True)
 
 
@@ -24,13 +24,12 @@ def unavailable(command, item="This evidence"):
     st.info(f"{item} is unavailable. Run `{command}` to regenerate it.")
 
 
-def metric_tile(value, label, takeaway, path):
-    file_label = path.rsplit("/", 1)[-1].removesuffix(".json").replace("_", " ").capitalize()
+def metric_tile(value, label, takeaway, path, file_label):
     with st.container(border=True, key=f"kpi_{label.lower().replace(' ', '_')}"):
         st.markdown(
             f'<div class="kpi-content"><div class="evidence-number">{html.escape(value)}</div>'
             f'<div class="kpi-label">{html.escape(label)}</div>'
             f'<div class="kpi-takeaway">{html.escape(takeaway)}</div>'
-            f'<a class="source-link" href="{REPO}/blob/main/{path}">{file_label}</a></div>',
+            f'<a class="source-link" href="{REPO}/blob/main/{path}">{file_label} <span aria-hidden="true">↗</span></a></div>',
             unsafe_allow_html=True,
         )
