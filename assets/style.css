@@ -1,0 +1,41 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap');
+
+[data-testid="stMainBlockContainer"] { max-width: 1180px; padding: 2.5rem 2rem 4rem; }
+[data-testid="stAppHeader"] { background: #F6F3EC; }
+[data-testid="stMarkdownContainer"] p, [data-testid="stCaptionContainer"] { overflow-wrap: anywhere; }
+[data-testid="stCaptionContainer"] p { color: #4A5360; font-size: .875rem; }
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stHeading"] h1, [data-testid="stHeading"] h2, [data-testid="stHeading"] h3,
+.evidence-number { font-family: Newsreader, Georgia, serif; font-weight: 500; }
+[data-testid="stHeading"] h1, [data-testid="stMarkdownContainer"] h1 {
+    font-size: clamp(2.75rem, 6vw, 4rem); line-height: .98; letter-spacing: -.035em;
+}
+[data-testid="stHeading"] h2, [data-testid="stMarkdownContainer"] h2 {
+    font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.08; letter-spacing: -.02em;
+}
+[data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; }
+.source-link { font: 500 .75rem/1.5 'IBM Plex Mono', monospace; color: #2347C5; }
+.evidence-number {
+    color: #2347C5; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1; margin: 0;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.evidence-number.adverse { color: #B3361F; }
+[data-testid="stMetricValue"], [data-testid="stSlider"] [data-baseweb="slider"] {
+    font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums;
+}
+[data-testid="stMetricValue"] { font-size: 1.2rem; }
+[data-testid="stMain"] :focus-visible { outline: 2px solid #2347C5; outline-offset: 3px; }
+[data-testid="stMain"] [class*="st-key-evidence_"] { margin-block: 1.5rem; }
+@media (max-width: 768px) {
+    [data-testid="stMainBlockContainer"] { padding: 1.75rem 1.25rem 3rem; }
+}
+@media (max-width: 480px) {
+    [data-testid="stMainBlockContainer"] { padding: 1.25rem 1rem 2.5rem; }
+    [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    [data-testid="stColumn"] { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    [class*="st-key-score_verdict"] { animation: none; }
+}

@@ -1,7 +1,14 @@
 [theme]
 base = "light"
-primaryColor = "#175CD3"
-backgroundColor = "#F7F9FC"
+primaryColor = "#2347C5"
+backgroundColor = "#F6F3EC"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#17233B"
-font = "sans serif"
+textColor = "#12151A"
+borderColor = "#E3DED3"
+linkColor = "#2347C5"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+baseFontSize = 16
+baseRadius = "12px"
+showWidgetBorder = true
