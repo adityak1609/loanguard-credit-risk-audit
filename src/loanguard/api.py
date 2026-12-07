@@ -22,6 +22,7 @@ from fastapi.security import APIKeyHeader
 from starlette.concurrency import run_in_threadpool
 
 from .config import ROOT
+from .policy import POLICY_INFO, SCORE_BAND_REASON, review_cause
 from .schemas import (
     EXAMPLE, BatchRequest, LoanApplication, Prediction, SensitivityRequest, SimulationRequest,
 )
@@ -116,7 +117,7 @@ def create_app(registry_path=None, database_url=None, api_key=None, monitoring_k
         yield
         store.engine.dispose()
 
-    app = FastAPI(title="LoanGuard API", version="1.0.0", lifespan=lifespan,
+    app = FastAPI(title="LoanGuard API", version="1.1.0", lifespan=lifespan,
                   description="Historical credit-risk research demo. Policy decisions are illustrative.")
     app.add_middleware(BodyLimit)
 
@@ -168,12 +169,14 @@ def create_app(registry_path=None, database_url=None, api_key=None, monitoring_k
         app.state.store.ping()
         bundle = app.state.service.bundle()
         return {"status": "ok", "model_version": bundle.manifest["model_version"],
+                "policy_version": POLICY_INFO["version"],
                 "revision": os.getenv("APP_REVISION", os.getenv("RENDER_GIT_COMMIT", "local"))}
 
     @app.get("/model-info", dependencies=protected)
     def model_info():
         manifest = app.state.service.bundle().manifest
         return {**manifest, "request_schema": LoanApplication.model_json_schema(), "example": EXAMPLE,
+                "decision_policy": POLICY_INFO,
                 "limits": {"batch_rows": 1000, "body_bytes": MAX_BODY},
                 "monitoring_requires_key": bool(monitoring_key)}
 
@@ -220,21 +223,39 @@ def create_app(registry_path=None, database_url=None, api_key=None, monitoring_k
         result = app.state.service.batch(rows, request.state.request_id)
         scored = []
         for output in result["results"]:
+            cause = review_cause(output)
+            reasons = [reason["message"] for reason in output["policy"]["reasons"]]
+            if cause == "score_band":
+                reasons = [SCORE_BAND_REASON]
+            top_reason = reasons[0] if reasons else (
+                output["drivers"][0]["reason"] if output["drivers"] else ""
+            )
             scored.append({**rows[output["row"] - 1], "row": output["row"], **{
-                name: output[name] for name in ("probability", "risk_band", "decision", "model_version")
-            }, "top_reason": output["drivers"][0]["reason"] if output["drivers"] else "",
+                name: output[name] for name in ("probability", "risk_band", "decision", "model_version",
+                                                "assessment_status", "model_decision", "model_risk_band")
+            }, "policy_version": output["policy"]["version"],
+                "review_required": output["policy"]["requires_review"],
+                "review_cause": cause,
+                "review_reasons": " | ".join(reasons),
+                "top_reason": top_reason,
                 "warnings": " | ".join(output["warnings"])})
         errors = [{"row": e["row"], "errors": " | ".join(
             f"{detail['field']}: {detail['message']}" for detail in e["errors"]
         )} for e in result["errors"]]
         fields = list(EXAMPLE) + ["application_id", "addr_state", "zip_code", "row", "probability",
-                                 "risk_band", "decision", "model_version", "top_reason", "warnings"]
+                                 "risk_band", "decision", "model_version", "assessment_status",
+                                 "model_decision", "model_risk_band", "policy_version", "review_required",
+                                 "review_cause", "review_reasons", "top_reason", "warnings"]
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("scored.csv", csv_text(scored, fields))
             archive.writestr("errors.csv", csv_text(errors, ["row", "errors"]))
             archive.writestr("summary.json", json.dumps({
                 "total": result["total"], "scored": result["scored"], "invalid": len(errors),
+                "flagged_for_review": result["flagged_for_review"],
+                "review_breakdown": result["review_breakdown"],
+                "note": "Probability and model_* columns are diagnostic only for reference-check reviews "
+                        "(review_required is true).",
                 "row_numbering": "1-based data rows, excluding the CSV header",
             }))
         return Response(buffer.getvalue(), media_type="application/zip",
@@ -275,6 +296,8 @@ def create_app(registry_path=None, database_url=None, api_key=None, monitoring_k
                 for name in csv_names}
         for name in ("leakage_demo", "fairness_summary", "decision", "horizon_validation"):
             data[name] = json.loads((reports / f"{name}.json").read_text())
+        comparison = reports / "model_comparison.json"
+        data["model_comparison"] = json.loads(comparison.read_text()) if comparison.exists() else None
         data["note"] = "Historical audit reports describe the original research run, not necessarily the active model."
         return data
 

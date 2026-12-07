@@ -8,7 +8,7 @@ from pydantic import ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from loanguard.client import ApiClient
 from loanguard.schemas import LoanApplication
-from loanguard.ui_pages import numeric, other_page, render_result, show_validation
+from loanguard.ui_pages import choice, numeric, other_page, render_result, show_validation
 
 st.set_page_config(page_title="LoanGuard | Credit-Risk Model Audit", page_icon="🛡️",
                    layout="wide", initial_sidebar_state="collapsed")
@@ -21,6 +21,13 @@ except (requests.RequestException, RuntimeError) as exc:
     st.error(f"The scoring API is unavailable. {exc}")
     st.info("Start the API and app with docker compose up --build, or run the API locally on port 8000.")
     st.stop()
+
+# Discard old approvals/exports after a model or decision-policy update.
+workspace_version = (info["model_version"], info["decision_policy"]["version"])
+if st.session_state.get("workspace_version") != workspace_version:
+    for state_key in ("assessment", "submitted", "sensitivity", "batch_result"):
+        st.session_state.pop(state_key, None)
+    st.session_state["workspace_version"] = workspace_version
 
 # ── Workspace header ─────────────────────────────────────────
 hero = """
@@ -60,7 +67,7 @@ hero = hero.replace("__ECE__", f"{info['metrics']['ece']:.3f}")
 st.markdown(hero, unsafe_allow_html=True)
 
 
-st.caption(f"Model {info['model_version']} · {info['target']} · Research demo")
+st.caption(f"Model {info['model_version']} · Policy {info['decision_policy']['version']} · Research demo")
 page = st.radio("Workspace", ["Assessment", "Batch scoring", "Portfolio simulator", "Model audit", "Monitoring"],
                 horizontal=True, label_visibility="collapsed")
 if page != "Assessment":
@@ -89,8 +96,8 @@ with left:
                 loan_amnt  = numeric(info, "Loan Amount ($)", "loan_amnt", 10000, 500)
                 annual_inc = numeric(info, "Annual Income ($)", "annual_inc", 60000, 1000)
                 fico       = numeric(info, "FICO Credit Score", "fico_range_low", 700, 1)
-                emp_length = st.selectbox(
-                    "Employment (years)", list(range(11)),
+                emp_length = choice(
+                    "Employment (years)", "emp_length", list(range(11)),
                     format_func=lambda years: "< 1 year" if years == 0 else (
                         "10+ years" if years == 10 else f"{years} year{'s' if years != 1 else ''}"
                     ),
@@ -104,13 +111,13 @@ with left:
                 revol_util = numeric(info, "Revolving Utilization (%)", "revol_util", 50.0, 1)
                 revol_bal  = numeric(info, "Revolving Balance ($)", "revol_bal", 15000, 500)
                 pub_rec    = numeric(info, "Public Records", "pub_rec", 0, 1)
-                grade      = st.selectbox("Loan Grade", ['A','B','C','D','E','F','G'], index=2)
+                grade      = choice("Loan Grade", "grade", ['A','B','C','D','E','F','G'], index=2)
 
-            home_ownership = st.selectbox(
-                "Home Ownership", ['RENT','OWN','MORTGAGE','OTHER'],
+            home_ownership = choice(
+                "Home Ownership", "home_ownership", ['RENT','OWN','MORTGAGE','OTHER'],
                 format_func=str.title,
             )
-            purpose = st.selectbox("Loan Purpose", [
+            purpose = choice("Loan Purpose", "purpose", [
                 'debt_consolidation','credit_card','home_improvement','other',
                 'major_purchase','small_business','car','medical','moving',
                 'vacation','house','wedding','renewable_energy','educational'],
@@ -122,19 +129,23 @@ with left:
                         unsafe_allow_html=True)
             c3, c4 = st.columns(2)
             with c3:
-                term_months  = st.selectbox("Term (months)", [36, 60])
-                sub_grade_n  = st.selectbox("Sub-grade", [1, 2, 3, 4, 5])
+                term_months  = choice("Term (months)", "term_months", [36, 60])
+                sub_grade_n  = choice("Sub-grade", "sub_grade_n", [1, 2, 3, 4, 5])
                 total_acc    = numeric(info, "Total Accounts", "total_acc", 25, 1)
             with c4:
                 delinq_2yrs      = numeric(info, "Delinquencies (2 yrs)", "delinq_2yrs", 0, 1)
                 inq_last_6mths   = numeric(info, "Inquiries (6 mths)", "inq_last_6mths", 1, 1)
                 credit_hist_yrs  = numeric(info, "Credit History (years)", "credit_history_years", 15.0, 0.5)
-            verification_status = st.selectbox(
-                "Income Verification", ['Verified', 'Source Verified', 'Not Verified'])
+            verification_status = choice(
+                "Income Verification", "verification_status",
+                ['Verified', 'Source Verified', 'Not Verified'])
 
         with st.expander("Optional geographic monitoring"):
-            addr_state = st.text_input("State code (e.g. CA)", max_chars=2)
-            zip_code = st.text_input("Masked ZIP (e.g. 123xx)", max_chars=5)
+            submitted = st.session_state.get("submitted", {})
+            addr_state = st.text_input("State code (e.g. CA)", submitted.get("addr_state") or "",
+                                       max_chars=2, key="assessment_addr_state")
+            zip_code = st.text_input("Masked ZIP (e.g. 123xx)", submitted.get("zip_code") or "",
+                                     max_chars=5, key="assessment_zip_code")
         predict_btn = st.form_submit_button("Analyze default risk  →", type="primary")
 
 
@@ -150,19 +161,18 @@ payload = {
     "zip_code": zip_code or None,
 }
 if predict_btn:
+    for state_key in ("assessment", "submitted", "sensitivity"):
+        st.session_state.pop(state_key, None)
     try:
         validated = LoanApplication.model_validate(payload)
         with st.spinner("Scoring the application..."):
             result = client.post("/predict", validated.model_dump())
         st.session_state["assessment"] = result
         st.session_state["submitted"] = validated.model_dump()
-        st.session_state.pop("sensitivity", None)
     except ValidationError as exc:
         show_validation(exc)
-        st.session_state.pop("assessment", None)
     except (requests.RequestException, RuntimeError) as exc:
         st.error(str(exc))
-        st.session_state.pop("assessment", None)
 
 with right:
     st.markdown('<div class="panel-heading"><span class="panel-step">02</span>'

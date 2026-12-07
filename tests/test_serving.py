@@ -198,3 +198,333 @@ def test_streamlit_pages_and_assessment_use_api(client, monkeypatch):
     for page in ["Batch scoring", "Portfolio simulator", "Model audit", "Monitoring"]:
         app.radio[0].set_value(page).run()
         assert not app.exception, page
+
+# Regression profile that previously received an unsupported approval.
+UNSUPPORTED = {
+    **EXAMPLE, "annual_inc": 1000, "fico_range_low": 300, "emp_length": 0,
+    "open_acc": 1, "int_rate": 2, "revol_bal": 500, "grade": "G",
+    "purpose": "house", "term_months": 60,
+}
+SCORE_BAND_APPLICATION = {
+    **EXAMPLE, "loan_amnt": 17500., "annual_inc": 40000., "int_rate": 13., "dti": 30.,
+    "fico_range_low": 660, "inq_last_6mths": 4, "term_months": 60,
+}
+
+
+def test_reported_profile_requires_review_without_altering_model_probability(client):
+    result = client.post("/predict", json=UNSUPPORTED).json()
+    assert result["probability"] == pytest.approx(0.21451787648970747)
+    assert result["model_decision"] == "approve"
+    assert result["decision"] == "manual_review"
+    assert result["risk_band"] == "unassessed"
+    assert result["assessment_status"] == "review_required"
+    assert result["policy"]["monthly_income"] == pytest.approx(1000 / 12)
+    assert result["policy"]["monthly_payment"] == pytest.approx(175.27760053244)
+    codes = {r["code"] for r in result["policy"]["reasons"]}
+    fields = {r["field"] for r in result["policy"]["reasons"]}
+    assert {"PAYMENT_EXCEEDS_INCOME", "GRADE_RATE_MISMATCH", "OUTSIDE_TRAINING_RANGE"} <= codes
+    assert {"annual_inc", "fico_range_low", "loan_to_income", "installment_to_monthly_income"} <= fields
+
+
+@pytest.mark.parametrize("update", [
+    {"annual_inc": 1}, {"annual_inc": 1000}, {"fico_range_low": 300},
+    {"fico_range_low": 850}, {"grade": "G", "int_rate": 2},
+    {"loan_amnt": 40000, "annual_inc": 18000},
+])
+def test_extreme_applications_never_auto_approve_or_decline(client, update):
+    result = client.post("/predict", json={**EXAMPLE, **update}).json()
+    assert result["decision"] == "manual_review"
+    assert result["policy"]["requires_review"]
+    assert result["risk_band"] == "unassessed"
+
+
+def test_zero_income_is_validation_error(client):
+    response = client.post("/predict", json={**EXAMPLE, "annual_inc": 0})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][-1] == "annual_inc"
+
+
+def test_normal_application_remains_supported(client):
+    result = client.post("/predict", json=EXAMPLE).json()
+    assert result["decision"] == result["model_decision"] == "approve"
+    assert result["risk_band"] == "low"
+    assert result["assessment_status"] == "within_reference"
+    assert result["policy"]["reasons"] == []
+
+
+def test_unsupported_high_score_abstains_instead_of_declining(client, monkeypatch):
+    bundle = client.app.state.service.bundle()
+    monkeypatch.setattr(bundle, "x", np.array([0., 1.]))
+    monkeypatch.setattr(bundle, "y", np.array([0., 1.]))
+    monkeypatch.setattr(bundle.model, "predict", lambda *a, **k: np.array([.95]))
+    result = bundle.score([LoanApplication.model_validate(UNSUPPORTED)], explain=False)[0]
+    assert result["probability"] == .95
+    assert result["model_decision"] == "decline"
+    assert result["decision"] == "manual_review"
+
+
+@pytest.mark.parametrize("interest", [0., 1e-14, 1e-10])
+def test_installment_stable_at_near_zero_rates(interest):
+    app = LoanApplication.model_validate({**EXAMPLE, "int_rate": interest})
+    frame = application_frame([app])
+    assert np.isfinite(frame.installment.iloc[0])
+    assert frame.installment.iloc[0] == pytest.approx(10000 / 36)
+
+
+def test_payment_equal_to_income_requires_review(client):
+    result = client.post("/predict", json={**EXAMPLE, "loan_amnt": 3600, "annual_inc": 1200,
+                                          "int_rate": 0, "term_months": 36}).json()
+    assert result["policy"]["payment_to_income"] == 1
+    assert "PAYMENT_EXCEEDS_INCOME" in [r["code"] for r in result["policy"]["reasons"]]
+
+
+def test_numeric_reference_boundaries_are_inclusive(client):
+    from loanguard.features import engineer
+    from loanguard.policy import assess
+    bundle = client.app.state.service.bundle()
+    app = LoanApplication.model_validate(EXAMPLE)
+    row = engineer(application_frame([app])).iloc[0].copy()
+    bounds = bundle.manifest["input_ranges"]["fico_range_low"]
+    for value, expected in [(bounds["low"], False), (bounds["high"], False),
+                            (bounds["low"] - 1, True), (bounds["high"] + 1, True)]:
+        row["fico_range_low"] = value
+        policy = assess(app, row, bundle.manifest, bundle.profile)
+        assert any(r["field"] == "fico_range_low" for r in policy["reasons"]) == expected
+
+
+def test_unseen_training_category_requires_review(client, monkeypatch):
+    from copy import deepcopy
+    bundle = client.app.state.service.bundle()
+    profile = deepcopy(bundle.profile)
+    profile["categorical"]["purpose"].pop("house", None)
+    monkeypatch.setattr(bundle, "profile", profile)
+    result = client.post("/predict", json={**EXAMPLE, "purpose": "house"}).json()
+    assert result["decision"] == "manual_review"
+    assert any(r["code"] == "UNSEEN_CATEGORY" for r in result["policy"]["reasons"])
+
+
+def test_batch_csv_preserves_review_reasons_and_probability_separation(client):
+    data = pd.DataFrame([EXAMPLE, UNSUPPORTED, {**EXAMPLE, "annual_inc": 0}]).to_csv(index=False)
+    response = client.post("/predict/batch/csv", files={"file": ("book.csv", data, "text/csv")})
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        scored = pd.read_csv(archive.open("scored.csv"))
+        summary = json.loads(archive.read("summary.json"))
+        assert summary["flagged_for_review"] == 1
+        assert summary["invalid"] == 1
+        row = scored.iloc[1]
+        assert row.decision == "manual_review"
+        assert row.model_decision == "approve"
+        assert row.risk_band == "unassessed"
+        assert "monthly" in row.top_reason.lower()
+        assert "grade G" in row.review_reasons
+
+
+def test_sensitivity_rechecks_every_unsupported_scenario(client):
+    result = client.post("/sensitivity", json={"application": UNSUPPORTED}).json()
+    assert all(r["decision"] == "manual_review" for r in result["scenarios"])
+    assert all(r["policy"]["requires_review"] for r in result["scenarios"])
+
+
+def test_portfolio_excludes_unsupported_estimates(client):
+    result = client.post("/portfolio/simulate", json={"rows": [EXAMPLE, UNSUPPORTED]}).json()
+    assert result["n"] == 1
+    assert result["submitted"] == 2
+    assert result["excluded_for_review"][0]["row"] == 2
+    empty = client.post("/portfolio/simulate", json={"rows": [UNSUPPORTED]}).json()
+    assert empty["n"] == 0
+    assert "savings_vs_approve_all" not in empty
+
+
+def test_legacy_decisions_excluded_from_current_monitoring(client):
+    from loanguard.monitoring import summarize
+    bundle = client.app.state.service.bundle()
+    fresh = client.post("/predict", json=UNSUPPORTED).json()
+    legacy = {**fresh}
+    legacy.pop("policy")
+    rows = [{"model_version": fresh["model_version"], "source": "single",
+             "inputs": UNSUPPORTED, "output": output} for output in (fresh, legacy)]
+    report = summarize(rows, [], bundle, 30, 30, False)
+    assert report["predictions"] == 1
+    assert report["flagged_for_review"] == 1
+    assert report["excluded_older_policy_predictions"] == 1
+
+
+def test_manual_review_breakdown_in_batch_export_and_monitoring(client):
+    applications = [SCORE_BAND_APPLICATION, UNSUPPORTED]
+    before = client.get("/monitoring").json()
+    response = client.post("/predict/batch", json={"rows": applications})
+    assert response.status_code == 200
+    batch = response.json()
+    counts = {"reference_checks": 1, "score_band": 1}
+    assert batch["flagged_for_review"] == 2
+    assert batch["review_breakdown"] == counts
+
+    csv = pd.DataFrame(applications).to_csv(index=False)
+    response = client.post("/predict/batch/csv", files={"file": ("book.csv", csv, "text/csv")})
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        summary = json.loads(archive.read("summary.json"))
+        assert summary["flagged_for_review"] == 2
+        assert summary["review_breakdown"] == counts
+        scored = pd.read_csv(archive.open("scored.csv"))
+    assert scored.decision.tolist() == ["manual_review", "manual_review"]
+    assert scored.review_cause.tolist() == ["score_band", "reference_checks"]
+    assert scored.review_required.tolist() == [False, True]
+    assert "score band" in scored.iloc[0].top_reason
+
+    report = client.get("/monitoring").json()
+    assert report["flagged_for_review"] - before["flagged_for_review"] == 4
+    for cause in counts:
+        assert report["review_breakdown"][cause] - before["review_breakdown"][cause] == 2
+
+
+def test_prepricing_comparison_really_excludes_pricing_inputs(client):
+    from loanguard.features import FEATURE_SETS, FeatureSpec
+    numeric, categorical = FEATURE_SETS["applicant_prepricing"]
+    spec = FeatureSpec("applicant_prepricing", numeric, categorical)
+    assert not {"grade", "sub_grade", "int_rate", "installment",
+                "installment_to_monthly_income"}.intersection(spec.numeric)
+    assert "int_rate" not in spec.request_fields()
+    comparison = client.get("/audit").json()["model_comparison"]
+    assert {r["model"] for r in comparison["models"]} == {"full", "applicant_only", "applicant_prepricing"}
+    assert comparison["test_rows"] == 201803
+
+
+def test_ui_reproduces_unsupported_profile_without_low_risk_badge(client, monkeypatch):
+    from loanguard.client import ApiClient
+    from streamlit.testing.v1 import AppTest
+
+    def request(self, method, path, monitor_key=None, **kwargs):
+        response = client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response
+
+    monkeypatch.setattr(ApiClient, "request", request)
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
+    values = {"Annual Income ($)": 1000., "FICO Credit Score": 300,
+              "Open Accounts": 1, "Interest Rate (%)": 2., "Revolving Balance ($)": 500.}
+    for widget in app.number_input:
+        if widget.label in values:
+            widget.set_value(values[widget.label])
+    for widget in app.selectbox:
+        if widget.label == "Loan Grade":
+            widget.set_value("G")
+        elif widget.label == "Loan Purpose":
+            widget.set_value("house")
+        elif widget.label == "Term (months)":
+            widget.set_value(60)
+    app.button[0].click().run()
+    assert not app.exception
+    result = app.session_state["assessment"]
+    assert result["decision"] == "manual_review"
+    markup = "\n".join(item.value for item in app.markdown)
+    assert "Automatic decision withheld" in markup
+    assert 'risk-chip low' not in markup
+    assert "grade G" in markup
+    assert any("outside supported conditions" in expander.label for expander in app.expander)
+    app.button[1].click().run()
+    assert not app.exception
+    assert all(r["decision"] == "manual_review" for r in app.session_state["sensitivity"]["scenarios"])
+
+
+def test_ui_clears_results_from_previous_policy(client, monkeypatch):
+    from loanguard.client import ApiClient
+    from streamlit.testing.v1 import AppTest
+
+    def request(self, method, path, monitor_key=None, **kwargs):
+        response = client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response
+
+    monkeypatch.setattr(ApiClient, "request", request)
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30)
+    app.session_state["workspace_version"] = ("loanguard-v1", "old-policy")
+    app.session_state["assessment"] = {"decision": "approve"}
+    app.session_state["batch_result"] = {"archive": b"old-export"}
+    app.run()
+    assert not app.exception
+    assert "assessment" not in app.session_state
+    assert "batch_result" not in app.session_state
+
+
+def test_ui_restores_scored_profile_after_navigation(client, monkeypatch):
+    from loanguard.client import ApiClient
+    from streamlit.testing.v1 import AppTest
+
+    def request(self, method, path, monitor_key=None, **kwargs):
+        response = client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response
+
+    monkeypatch.setattr(ApiClient, "request", request)
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
+    for field in ("loan_amnt", "annual_inc", "int_rate", "dti", "fico_range_low", "inq_last_6mths"):
+        app.number_input(key=f"assessment_{field}").set_value(SCORE_BAND_APPLICATION[field])
+    for field in ("term_months", "emp_length"):
+        app.selectbox(key=f"assessment_{field}").set_value(SCORE_BAND_APPLICATION[field])
+    app.text_input(key="assessment_addr_state").set_value("CA")
+    app.button[0].click().run()
+    assert not app.exception
+    assert app.session_state["assessment"]["decision"] == "manual_review"
+    assert not app.session_state["assessment"]["policy"]["requires_review"]
+    app.radio[0].set_value("Model audit").run()
+    app.radio[0].set_value("Assessment").run()
+    assert not app.exception
+    assert app.number_input(key="assessment_loan_amnt").value == 17500.
+    assert app.selectbox(key="assessment_term_months").value == 60
+    assert app.text_input(key="assessment_addr_state").value == "CA"
+    markup = "\n".join(item.value for item in app.markdown)
+    assert "$17,500.00" in markup
+    assert "60 months" in markup
+    assert "UTC" in markup
+    assert "falls within the manual-review score band" in markup
+    for driver in app.session_state["assessment"]["drivers"][:3]:
+        assert "- " + driver["reason"] in markup.splitlines()
+
+
+def test_ui_batch_exports_follow_current_upload(client, monkeypatch):
+    from loanguard.client import ApiClient
+    from streamlit.testing.v1 import AppTest
+
+    fail_scoring = False
+
+    def request(self, method, path, monitor_key=None, **kwargs):
+        if path == "/predict/batch/csv" and fail_scoring:
+            raise RuntimeError("Batch scoring failed")
+        response = client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response
+
+    def download_labels():
+        return {button.label for button in app.get("download_button")}
+
+    monkeypatch.setattr(ApiClient, "request", request)
+    data = client.get("/predict/template").content
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
+    app.radio[0].set_value("Batch scoring").run()
+    app.file_uploader[0].set_value(("book.csv", data, "text/csv")).run()
+    app.button[0].click().run()
+    assert not app.exception
+    assert "Download complete results" in download_labels()
+    assert any(item.value == "book.csv" for item in app.text)
+
+    # A new file with the same name must invalidate results from the old content.
+    app.file_uploader[0].set_value(("book.csv", data + b"\n", "text/csv")).run()
+    assert download_labels() == {"Download CSV template"}
+    assert not app.info
+    app.button[0].click().run()
+    assert "Download complete results" in download_labels()
+
+    fail_scoring = True
+    app.button[0].click().run()
+    assert any("Batch scoring failed" in item.value for item in app.error)
+    assert download_labels() == {"Download CSV template"}
+
+    fail_scoring = False
+    app.button[0].click().run()
+    assert "Download complete results" in download_labels()
+    app.file_uploader[0].clear().run()
+    assert not app.exception
+    assert download_labels() == {"Download CSV template"}
+    assert "batch_result" not in app.session_state

@@ -335,6 +335,9 @@ div[data-baseweb="select"] > div:focus-within {
 .result-card.high { border-top: 4px solid #d92d20; }
 .result-card.medium { border-top: 4px solid #c77812; }
 .result-card.low { border-top: 4px solid var(--blue-700); }
+.result-card.unassessed { border: 2px solid #175cd3; background: #f0f6ff; }
+.risk-chip.unassessed { color: #fff; background: #175cd3; }
+.review-title { margin: 22px 0 12px; color: #172847; font-size: 1.65rem; line-height: 1.2; }
 .result-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .result-eyebrow { color: #73839e; font-size: .63rem; font-weight: 800; letter-spacing: .12em; }
 .risk-chip { padding: 7px 10px; border-radius: 100px; font-size: .65rem; font-weight: 800; white-space: nowrap; letter-spacing: .04em; }
@@ -353,6 +356,7 @@ div[data-baseweb="select"] > div:focus-within {
 .prob-caption { margin: 6px 0 0; color: #73839e; font-size: .78rem; font-weight: 500; }
 .result-divider { height: 1px; margin: 24px 0 17px; background: #e5ecf6; }
 .risk-desc { margin: 0; color: #445571; font-size: .82rem; line-height: 1.6; }
+.scored-profile { margin: 16px 0 0; color: #445571; font-size: .8rem; line-height: 1.6; }
 .prob-bar-container { height: 8px; margin: 22px 0 8px; overflow: hidden; border-radius: 100px; background: #e8eef8; }
 .prob-bar { height: 100%; border-radius: inherit; transition: width .7s ease; }
 .prob-bar.high { background: #d92d20; }

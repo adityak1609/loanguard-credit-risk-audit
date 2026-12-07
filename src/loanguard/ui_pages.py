@@ -5,6 +5,8 @@ import html
 import io
 import json
 import zipfile
+from datetime import datetime, timezone
+from hashlib import sha256
 
 import matplotlib
 matplotlib.use("Agg")
@@ -12,6 +14,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
+from .policy import SCORE_BAND_REASON, review_cause
 
 
 def numeric(info, label, field, default, step=1):
@@ -23,7 +26,15 @@ def numeric(info, label, field, default, step=1):
             "Values outside this interval are allowed but flagged." if interval else None)
     return st.number_input(
         label, min_value=cast(schema["minimum"]), max_value=cast(schema["maximum"]),
-        value=cast(default), step=cast(step), help=hint,
+        value=cast(st.session_state.get("submitted", {}).get(field, default)),
+        step=cast(step), help=hint, key=f"assessment_{field}",
+    )
+
+
+def choice(label, field, options, *, index=0, format_func=str):
+    value = st.session_state.get("submitted", {}).get(field, options[index])
+    return st.selectbox(
+        label, options, index=options.index(value), format_func=format_func, key=f"assessment_{field}",
     )
 
 
@@ -33,36 +44,12 @@ def show_validation(exc):
         st.error(f"{field}: {error['msg']}")
 
 
-def render_result(result, submitted, info, client):
-    tier = result["risk_band"]
-    decision = result["decision"].replace("_", " ").title()
-    pct = result["probability"] * 100
-    thresholds = result["thresholds"]
-    base = info["metrics"]["base_rate"]
-    st.markdown(f"""
-<div class="result-card {tier}">
-<div class="result-top"><span class="result-eyebrow">CALIBRATED RISK SCORE</span>
-<span class="risk-chip {tier}">{decision.upper()}</span></div>
-<p class="prob-display">{pct:.1f}<span>%</span></p>
-<p class="prob-caption">Estimated terminal default probability</p>
-<div class="result-divider"></div>
-<p class="risk-desc">Approve below {thresholds['approve_below']:.0%};
-manual review up to {thresholds['decline_at']:.0%}; decline at or above it.</p>
-<div class="prob-bar-container"><div class="prob-bar {tier}" style="width:{pct}%"></div></div>
-<div class="stat-row">
-<div class="stat-pill"><div class="stat-pill-label">vs portfolio base</div>
-<div class="stat-pill-value">{result['probability'] / base:.2f}x</div></div>
-<div class="stat-pill"><div class="stat-pill-label">Model version</div>
-<div class="stat-pill-value">{html.escape(result['model_version'])}</div></div>
-</div></div>""", unsafe_allow_html=True)
-    st.caption("Research policy suggestion, not a lending decision. "
-               "The review band reflects uncertainty in validation costs.")
-    for warning in result["warnings"]:
-        st.warning(warning)
-    st.subheader("What shaped this score?")
-    for driver in result["drivers"][:3]:
-        st.write("• " + driver["reason"])
+def render_drivers(result):
+    st.subheader("What shaped the model estimate?")
     drivers = pd.DataFrame(result["drivers"]).iloc[::-1]
+    if drivers.empty:
+        return
+    st.markdown("\n".join("- " + driver["reason"] for driver in result["drivers"][:3]))
     fig, ax = plt.subplots(figsize=(7, 4.8))
     colors = ["#175cd3" if v > 0 else "#9dc4ff" for v in drivers.contribution]
     ax.barh(drivers.label, drivers.contribution, color=colors, height=.65)
@@ -77,16 +64,84 @@ manual review up to {thresholds['decline_at']:.0%}; decline at or above it.</p>
     plt.close(fig)
     st.caption("Dark blue increases model risk; pale blue decreases it. "
                "SHAP explains the raw model score, not causality or calibrated percentage points.")
+
+
+def render_result(result, submitted, info, client):
+    policy = result["policy"]
+    cause = review_cause(result)
+    reference_review = cause == "reference_checks"
+    scored_at = datetime.fromisoformat(result["timestamp"]).astimezone(timezone.utc)
+    scored_profile = (
+        f'<p class="scored-profile">Scored loan <strong>${submitted["loan_amnt"]:,.2f}</strong>'
+        f' · {submitted["term_months"]} months · {scored_at:%Y-%m-%d %H:%M} UTC</p>'
+    )
+    tier = result["risk_band"]
+    decision = result["decision"].replace("_", " ").title()
+    pct = result["probability"] * 100
+    thresholds = result["thresholds"]
+    if reference_review:
+        st.markdown(f"""
+<div class="result-card unassessed">
+<div class="result-top"><span class="result-eyebrow">POLICY ASSESSMENT</span>
+<span class="risk-chip unassessed">MANUAL REVIEW</span></div>
+<h2 class="review-title">Automatic decision withheld</h2>
+<p class="risk-desc">This profile is outside supported conditions.
+The model estimate is not reliable enough for an automatic decision.</p>
+{scored_profile}
+</div>""", unsafe_allow_html=True)
+        st.subheader("Why this needs review")
+        for reason in policy["reasons"]:
+            st.markdown("- " + reason["message"])
+        st.caption("A review flag is not a rejection. Check the supplied information before reassessing.")
+    else:
+        base = info["metrics"]["base_rate"]
+        relative = f"{result['probability'] / base:.2f}x" if base > 0 else "Unavailable"
+        policy_reason = SCORE_BAND_REASON if cause == "score_band" else "Reference checks passed."
+        st.markdown(f"""
+<div class="result-card {tier}">
+<div class="result-top"><span class="result-eyebrow">POLICY ASSESSMENT</span>
+<span class="risk-chip {tier}">{decision.upper()}</span></div>
+<p class="prob-display">{pct:.1f}<span>%</span></p>
+<p class="prob-caption">Model estimate of terminal default probability</p>
+<div class="result-divider"></div>
+<p class="risk-desc">{policy_reason} The illustrative threshold policy approves below
+{thresholds['approve_below']:.0%}, reviews up to {thresholds['decline_at']:.0%}, and declines at or above it.</p>
+<div class="prob-bar-container"><div class="prob-bar {tier}" style="width:{pct}%"></div></div>
+<div class="stat-row"><div class="stat-pill"><div class="stat-pill-label">vs historical base</div>
+<div class="stat-pill-value">{relative}</div></div>
+<div class="stat-pill"><div class="stat-pill-label">Model version</div>
+<div class="stat-pill-value">{html.escape(result['model_version'])}</div></div></div>
+{scored_profile}
+</div>
+""", unsafe_allow_html=True)
+        st.caption("Passing reference checks does not establish affordability or guarantee model reliability.")
+    a, b = st.columns(2)
+    a.metric("Monthly income", f"$ {policy['monthly_income']:,.2f}")
+    b.metric("Monthly loan payment", f"$ {policy['monthly_payment']:,.2f}")
+    st.caption(f"Payment / income: {policy['payment_to_income']:.1%} · "
+               f"Model {result['model_version']} · Policy {policy['version']} · Research demo")
+    if reference_review:
+        with st.expander("Model diagnostics (outside supported conditions)"):
+            st.metric("Model estimate (unreliable for this profile)", f"{pct:.1f}%")
+            st.caption("Displayed for diagnosis only. The final decision remains manual review. "
+                       "Historical calibration does not validate this individual estimate.")
+            render_drivers(result)
+    else:
+        render_drivers(result)
     with st.expander("What would change this?"):
-        st.caption("Model sensitivity. Grade and interest rate are held fixed; a lender may reprice these changes.")
+        st.caption("Model sensitivity. Grade and interest rate are held fixed; a lender may reprice these changes. "
+                   "Every scenario runs the same policy checks. Estimates are hidden for flagged scenarios.")
         fraction = st.slider("Smaller loan as a share of the original", .1, 1., .8, .05)
         if st.button("Compare scenarios"):
             st.session_state["sensitivity"] = client.post(
                 "/sensitivity", {"application": submitted, "amount_multiplier": fraction}
             )
         if "sensitivity" in st.session_state:
-            scenarios = pd.DataFrame(st.session_state["sensitivity"]["scenarios"])
-            st.dataframe(scenarios[["scenario", "probability", "decision"]], hide_index=True)
+            scenarios = [{"scenario": r["scenario"], "decision": r["decision"],
+                          "model_estimate": None if r["policy"]["requires_review"] else r["probability"],
+                          "review_reasons": " | ".join(x["message"] for x in r["policy"]["reasons"])}
+                         for r in st.session_state["sensitivity"]["scenarios"]]
+            st.dataframe(pd.DataFrame(scenarios), hide_index=True)
     st.download_button("Download assessment", json.dumps(
         {"inputs": submitted, "assessment": result}, indent=2
     ), "assessment.json", "application/json")
@@ -98,19 +153,36 @@ def batch_page(client):
     template = client.request("GET", "/predict/template").content
     st.download_button("Download CSV template", template, "loan-template.csv", "text/csv")
     upload = st.file_uploader("Loan applications", type="csv", key="batch_csv")
-    if upload is not None and st.button("Score uploaded applications", type="primary"):
+    if upload is None:
+        st.session_state.pop("batch_result", None)
+        return
+
+    content = upload.getvalue()
+    upload_id = (upload.name, sha256(content).hexdigest())
+    if st.session_state.get("batch_result", {}).get("upload_id") != upload_id:
+        st.session_state.pop("batch_result", None)
+    if st.button("Score uploaded applications", type="primary"):
+        st.session_state.pop("batch_result", None)
         response = client.request(
-            "POST", "/predict/batch/csv", files={"file": (upload.name, upload.getvalue(), "text/csv")}
+            "POST", "/predict/batch/csv", files={"file": (upload.name, content, "text/csv")}
         )
-        st.session_state["batch_zip"] = response.content
-    if "batch_zip" in st.session_state:
-        data = st.session_state["batch_zip"]
+        st.session_state["batch_result"] = {"upload_id": upload_id, "archive": response.content}
+    if "batch_result" in st.session_state:
+        data = st.session_state["batch_result"]["archive"]
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             scored = archive.read("scored.csv")
             errors = archive.read("errors.csv")
             summary = json.loads(archive.read("summary.json"))
-        st.success(f"{summary['scored']} scored; {summary['invalid']} invalid.")
-        st.dataframe(pd.read_csv(io.BytesIO(scored)), hide_index=True)
+        st.subheader("Batch results")
+        st.text(upload.name)
+        st.info(f"{summary['scored']} scored · {summary['flagged_for_review']} need manual review · "
+                f"{summary['invalid']} invalid")
+        show_review_breakdown(summary)
+        st.caption(summary["note"])
+        preview = pd.read_csv(io.BytesIO(scored))
+        preview["model_estimate"] = preview["probability"].where(~preview["review_required"].eq(True))
+        st.dataframe(preview[["row", "decision", "assessment_status", "model_estimate", "top_reason"]],
+                     hide_index=True)
         st.download_button("Download scored CSV", scored, "scored.csv", "text/csv")
         st.download_button("Download error report", errors, "errors.csv", "text/csv")
         st.download_button("Download complete results", data, "loan-results.zip", "application/zip")
@@ -154,9 +226,16 @@ def portfolio_page(client):
     result = client.post("/portfolio/simulate", {
         "lgd": lgd, "rejection_cost_multiplier": rejection, "rows": rows,
     })
+    if result.get("excluded_for_review"):
+        st.warning(f"{len(result['excluded_for_review'])} applications need review and are excluded "
+                   "from expected-cost estimates.")
+        st.json(result["excluded_for_review"])
+    if result.get("policy_note"):
+        st.caption(result["policy_note"])
     if not result["n"]:
-        st.error("No valid applications.")
-        st.json(result["errors"])
+        st.info("No applications are eligible for this simulation after validation and policy checks.")
+        if result["errors"]:
+            st.json(result["errors"])
         return
     columns = st.columns(4)
     columns[0].metric("Optimal threshold", f"{result['optimal_threshold']:.0%}")
@@ -204,11 +283,31 @@ def audit_page(client):
     st.write(audit["leakage_demo"]["verdict"])
     st.subheader("Baseline comparisons")
     st.dataframe(pd.DataFrame(audit["baselines"]), hide_index=True)
+    comparison = audit.get("model_comparison")
+    if comparison:
+        st.subheader("Can the model work before loan pricing?")
+        st.write("The original applicant-only baseline still uses monthly installment and its income ratio. "
+                 "The prepricing comparison also removes those interest-dependent inputs.")
+        comparison_frame = pd.DataFrame(comparison["models"])
+        st.dataframe(comparison_frame[["model", "n_features", "auc", "ece", "brier", "auc_delta_vs_full",
+                                      "uses_grade_or_rate", "uses_rate_dependent_installment"]], hide_index=True)
+        st.caption(f"{comparison['test_rows']:,} test loans · {comparison['split']} · "
+                   f"Full model: {comparison['full_model_version']}")
+        st.caption(comparison["method"])
+        with st.expander("Comparison limitations"):
+            for limitation in comparison["limitations"]:
+                st.write("• " + limitation)
     st.subheader("Geographic screening")
     st.caption(audit["fairness_summary"]["caveat"])
     st.dataframe(pd.DataFrame(audit["fairness_addr_state"]), hide_index=True)
     with st.expander("Masked ZIP results"):
         st.dataframe(pd.DataFrame(audit["fairness_zip_code"]), hide_index=True)
+
+
+def show_review_breakdown(summary):
+    counts = summary["review_breakdown"]
+    st.caption(f"Review causes · Reference checks {counts['reference_checks']:,} · "
+               f"Score band {counts['score_band']:,}")
 
 
 def monitoring_page(client, info):
@@ -223,7 +322,11 @@ def monitoring_page(client, info):
     report = client.get(f"/monitoring?days={days}", monitor_key=key)
     a, b = st.columns(2)
     a.metric("HTTP requests", report["requests"])
-    b.metric("Current-model application predictions", report["predictions"])
+    b.metric("Current-model and policy predictions", report["predictions"])
+    st.metric("Manual review", report["flagged_for_review"])
+    show_review_breakdown(report)
+    if report["excluded_older_policy_predictions"]:
+        st.caption(f"{report['excluded_older_policy_predictions']} older-policy records are excluded.")
     st.caption(report["note"])
     if report["truncated"]:
         st.warning("The view is capped at the most recent 10,000 records in the window.")

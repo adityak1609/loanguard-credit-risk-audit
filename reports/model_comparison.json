@@ -1,0 +1,72 @@
+{
+  "created_at": "2026-10-21T08:10:45.321956+00:00",
+  "data_sha256": "15cdb6d9d6ee05d678aebdf74d9c2cfe8216ca4894063cf63b656259e8fceb97",
+  "full_model_version": "loanguard-v1",
+  "full_artifact_sha256": "7290043345c000165ef3febb9fe850b8c309c0b75ebf0b0f9c8f2d1018b3b122",
+  "split": "70/15/15 random stratified, seed 42",
+  "train_rows": 941745,
+  "validation_rows": 201802,
+  "test_rows": 201803,
+  "models": [
+    {
+      "model": "full",
+      "n_features": 46,
+      "auc": 0.7242264603154807,
+      "average_precision": 0.38976126243564435,
+      "base_rate": 0.19965015386292573,
+      "brier": 0.14276845165043597,
+      "ece": 0.0018833686094708135,
+      "mean_predicted": 0.20039277580803663,
+      "observed_rate": 0.19965015386292573,
+      "validation_threshold": 0.51,
+      "test_policy_cost": 382042423.7268129,
+      "test_approval_rate": 0.963935124849482,
+      "uses_grade_or_rate": true,
+      "uses_rate_dependent_installment": true,
+      "auc_delta_vs_full": 0.0
+    },
+    {
+      "model": "applicant_only",
+      "n_features": 43,
+      "auc": 0.7180621273782942,
+      "average_precision": 0.38265011596899956,
+      "base_rate": 0.19965015386292573,
+      "brier": 0.1436458588848023,
+      "ece": 0.0015716787885731824,
+      "mean_predicted": 0.2003807487524806,
+      "observed_rate": 0.19965015386292573,
+      "validation_threshold": 0.49,
+      "test_policy_cost": 382753305.458099,
+      "test_approval_rate": 0.9642819977899239,
+      "uses_grade_or_rate": false,
+      "uses_rate_dependent_installment": true,
+      "auc_delta_vs_full": -0.006164332937186434
+    },
+    {
+      "model": "applicant_prepricing",
+      "n_features": 41,
+      "auc": 0.7103279691308613,
+      "average_precision": 0.37253969100876827,
+      "base_rate": 0.19965015386292573,
+      "brier": 0.14488804452782375,
+      "ece": 0.003168057905203435,
+      "mean_predicted": 0.20020112889798666,
+      "observed_rate": 0.19965015386292573,
+      "validation_threshold": 0.465,
+      "test_policy_cost": 382480992.5378101,
+      "test_approval_rate": 0.9575080647958653,
+      "uses_grade_or_rate": false,
+      "uses_rate_dependent_installment": false,
+      "auc_delta_vs_full": -0.013898491184619388
+    }
+  ],
+  "method": "Full model reuses the verified serving booster and calibration. Alternatives use the same training/validation/test split and LightGBM settings. Isotonic calibration and cost cutoffs are fitted on validation only.",
+  "limitations": [
+    "This repeats an existing historical holdout; it is not prospective or temporal validation.",
+    "Early stopping, calibration and threshold selection reuse validation, not the test set.",
+    "The old applicant_only baseline retains installment and its income ratio, both pricing-dependent.",
+    "Prepricing removes grade, sub-grade, rate, installment and payment-to-income ratio.",
+    "Binary-policy costs do not estimate manual-review outcomes or the new guardrails' effectiveness.",
+    "No model was promoted. Applicant models need temporal, calibration and policy validation before serving."
+  ]
+}

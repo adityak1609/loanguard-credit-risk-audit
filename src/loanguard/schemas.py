@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
@@ -83,9 +84,14 @@ def application_frame(applications: list[BaseModel]) -> pd.DataFrame:
     frame = pd.DataFrame([a.model_dump() for a in applications])
     frame["grade"] = frame["grade"].map(GRADE_MAP)
     frame["sub_grade"] = frame["grade"] * 5 + frame["sub_grade_n"]
-    rate = frame["int_rate"] / 1200
-    payment = frame["loan_amnt"] * rate / (1 - (1 + rate) ** -frame["term_months"])
-    frame["installment"] = payment.where(rate > 0, frame["loan_amnt"] / frame["term_months"])
+    rate = frame["int_rate"].to_numpy(dtype=float) / 1200
+    principal = frame["loan_amnt"].to_numpy(dtype=float)
+    term = frame["term_months"].to_numpy(dtype=float)
+    # expm1/log1p avoid cancellation for very small positive interest rates.
+    denominator = -np.expm1(-term * np.log1p(rate))
+    frame["installment"] = np.divide(
+        principal * rate, denominator, out=principal / term, where=rate > 0,
+    )
     frame["issue_d"] = pd.Timestamp("2020-01-01")
     frame["earliest_cr_line"] = frame["issue_d"] - pd.to_timedelta(
         frame["credit_history_years"] * 365.25, unit="D"
@@ -120,14 +126,33 @@ class Driver(BaseModel):
     reason: str
 
 
+class PolicyReason(BaseModel):
+    code: str
+    field: str
+    message: str
+
+
+class PolicyAssessment(BaseModel):
+    version: str
+    requires_review: bool
+    reasons: list[PolicyReason]
+    monthly_income: float
+    monthly_payment: float
+    payment_to_income: float
+
+
 class Prediction(BaseModel):
     prediction_id: str
     model_version: str
     timestamp: str
     application_id: str | None
     probability: float
-    risk_band: Literal["low", "medium", "high"]
+    risk_band: Literal["low", "medium", "high", "unassessed"]
     decision: Literal["approve", "manual_review", "decline"]
+    model_decision: Literal["approve", "manual_review", "decline"]
+    model_risk_band: Literal["low", "medium", "high"]
+    assessment_status: Literal["review_required", "within_reference"]
+    policy: PolicyAssessment
     thresholds: dict[str, float]
     drivers: list[Driver]
     warnings: list[str]

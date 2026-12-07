@@ -7,6 +7,7 @@ import pandas as pd
 from .drift import _psi
 from .fairness import audit_summary, group_report
 from .features import engineer
+from .policy import POLICY_VERSION, review_summary
 from .schemas import LoanApplication, application_frame
 
 
@@ -32,21 +33,26 @@ def profile_psi(profile, frame):
 
 def summarize(rows, calls, bundle, days, minimum, truncated):
     version = bundle.manifest["model_version"]
-    live = [r for r in rows if r["model_version"] == version and r["source"] in ("single", "batch")]
+    model_rows = [r for r in rows if r["model_version"] == version and r["source"] in ("single", "batch")]
+    live = [r for r in model_rows if (r["output"].get("policy") or {}).get("version") == POLICY_VERSION]
     days_count = {}
     for call in calls:
         date = call["timestamp"][:10]
         days_count[date] = days_count.get(date, 0) + 1
     histogram = np.histogram([r["output"]["probability"] for r in live], bins=np.linspace(0, 1, 11))[0]
     result = {
-        "model_version": version, "days": days, "requests": len(calls),
+        "model_version": version, "policy_version": POLICY_VERSION,
+        "excluded_older_policy_predictions": len(model_rows) - len(live),
+        **review_summary(r["output"] for r in live),
+        "days": days, "requests": len(calls),
         "predictions": len(live), "truncated": truncated,
         "request_volume": [{"date": day, "count": n} for day, n in sorted(days_count.items())],
         "score_distribution": [{"bin": f"{i*10}–{(i+1)*10}%", "count": int(n)}
                                for i, n in enumerate(histogram)],
         "drift": [], "geographic_screen": {}, "shadow": {},
-        "note": "Drift and geographic screening use current-champion single/batch applications only; "
+        "note": "Drift and geographic screening use current-model, current-policy single/batch applications only; "
                 "sensitivity/simulation traffic is excluded. PSI is descriptive, especially for small samples. "
+                "Older policy decisions are retained in storage but excluded from this view. "
                 "No repayment labels are available in prediction logs.",
     }
     if not live:

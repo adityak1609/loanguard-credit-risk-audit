@@ -23,9 +23,15 @@ FEATURE_SETS = {
     "grade_only": (["grade"], []),
     # Everything LendingClub's existing scorecard already encodes.
     "incumbent_only": (["grade", "sub_grade", "int_rate"], []),
-    # Borrower attributes only -- can we underwrite without the incumbent?
+    # Excludes explicit incumbent outputs, but installment still encodes pricing.
     "applicant_only": (
         C.APPLICANT_NUMERIC + C.ENGINEERED,
+        C.APPLICANT_CATEGORICAL,
+    ),
+    # Application attributes available before the lender assigns a rate/grade.
+    "applicant_prepricing": (
+        [name for name in C.APPLICANT_NUMERIC + C.ENGINEERED
+         if name not in ("installment", "installment_to_monthly_income")],
         C.APPLICANT_CATEGORICAL,
     ),
     # Everything.

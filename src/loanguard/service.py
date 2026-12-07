@@ -13,27 +13,13 @@ import pandas as pd
 import shap
 from pydantic import ValidationError
 
-from .config import GRADE_MAP
-from .features import FeatureSpec
+from .features import FeatureSpec, engineer
+from .policy import LABELS, assess, review_summary, validate_reference
 from .registry import Registry, load_manifest
 from .schemas import LoanApplication, Prediction, application_frame
 
 logger = logging.getLogger("loanguard")
-LABELS = {
-    "loan_amnt": "Loan amount", "annual_inc": "Annual income", "dti": "Debt-to-income ratio",
-    "emp_length": "Employment history", "fico_range_low": "FICO credit score",
-    "open_acc": "Open credit accounts", "revol_util": "Revolving credit utilization",
-    "revol_bal": "Revolving credit balance", "mort_acc": "Mortgage accounts",
-    "pub_rec": "Public records", "total_acc": "Total credit accounts",
-    "delinq_2yrs": "Delinquencies in the past two years",
-    "inq_last_6mths": "Recent credit inquiries", "installment": "Monthly loan payment",
-    "loan_to_income": "Loan amount relative to income",
-    "installment_to_monthly_income": "Monthly payment relative to income",
-    "revol_bal_to_income": "Revolving balance relative to income",
-    "log_annual_inc": "Annual income (log scale)", "credit_history_years": "Credit history length",
-    "term_months": "Loan term", "grade": "LendingClub grade", "sub_grade": "LendingClub sub-grade",
-    "int_rate": "Interest rate",
-}
+
 
 
 def feature_label(name, value):
@@ -68,28 +54,13 @@ class Bundle:
                 np.any((self.y < 0) | (self.y > 1))):
             raise ValueError("Invalid isotonic calibration table")
         self.profile = json.loads((self.directory / "training_profile.json").read_text())
+        validate_reference(self.manifest, self.spec, self.profile)
         self.explainer = shap.TreeExplainer(self.model)  # Once per loaded version.
         self.lock = threading.Lock()
 
-    def warnings(self, application):
-        data = application.model_dump()
-        warnings = []
-        for name, interval in self.manifest["input_ranges"].items():
-            value = data.get(name)
-            if isinstance(value, (float, int)) and not interval["low"] <= value <= interval["high"]:
-                warnings.append(
-                    f"{feature_label(name, value)} is outside the training 1st–99th percentile "
-                    f"range ({interval['low']:.2f}–{interval['high']:.2f})."
-                )
-        grade = str(GRADE_MAP[data["grade"]])
-        lo, hi = self.manifest["interest_ranges_by_grade"][grade]
-        if not lo <= data["int_rate"] <= hi:
-            warnings.append(f"Interest rate is unusual for grade {data['grade']} "
-                            f"(training range {lo:.2f}–{hi:.2f}%).")
-        return warnings
-
     def score(self, applications, explain=True):
-        frame = self.spec.transform(application_frame(applications))
+        engineered = engineer(application_frame(applications))
+        frame = self.spec.transform(engineered)
         with self.lock:
             raw = self.model.predict(frame, num_threads=1)
             probabilities = np.interp(raw, self.x, self.y)
@@ -105,6 +76,10 @@ class Bundle:
                 decision, band = "manual_review", "medium"
             else:
                 decision, band = "decline", "high"
+            policy = assess(application, engineered.iloc[index], self.manifest, self.profile)
+            model_decision, model_band = decision, band
+            if policy["requires_review"]:
+                decision, band = "manual_review", "unassessed"
             drivers = []
             if explain:
                 for column in np.argsort(np.abs(values[index]))[::-1][:12]:
@@ -123,7 +98,10 @@ class Bundle:
                 prediction_id=str(uuid.uuid4()), timestamp=datetime.now(timezone.utc).isoformat(),
                 model_version=self.manifest["model_version"], application_id=application.application_id,
                 probability=float(probability), risk_band=band, decision=decision,
-                thresholds=thresholds, drivers=drivers, warnings=self.warnings(application),
+                model_decision=model_decision, model_risk_band=model_band,
+                assessment_status="review_required" if policy["requires_review"] else "within_reference",
+                policy=policy, thresholds=thresholds, drivers=drivers,
+                warnings=[reason["message"] for reason in policy["reasons"]],
             ).model_dump())
         return outputs
 
@@ -186,7 +164,8 @@ class ScoringService:
         predictions = self.score(valid, request_id, source) if valid else []
         return {"results": [{"row": index + 1, **prediction}
                             for index, prediction in zip(indices, predictions)],
-                "errors": errors, "total": len(rows), "scored": len(valid)}
+                "errors": errors, "total": len(rows), "scored": len(valid),
+                **review_summary(predictions)}
 
     def monitoring(self, days=30, min_group_size=30):
         from .monitoring import summarize
@@ -204,11 +183,18 @@ class ScoringService:
             result["source"] = "deterministic held-out test sample"
             return result
         batch = self.batch(rows, request_id, source="simulation")
-        valid = [LoanApplication.model_validate(rows[r["row"] - 1]) for r in batch["results"]]
+        eligible = [r for r in batch["results"] if not r["policy"]["requires_review"]]
+        excluded = [{"row": r["row"], "reasons": r["policy"]["reasons"]}
+                    for r in batch["results"] if r["policy"]["requires_review"]]
+        coverage = {"submitted": len(rows), "excluded_for_review": excluded,
+                    "errors": batch["errors"], "policy_note":
+                    "Applications flagged by policy checks are excluded from expected-cost estimates. "
+                    "Results describe only the included subset, not the entire uploaded book."}
+        valid = [LoanApplication.model_validate(rows[r["row"] - 1]) for r in eligible]
         if not valid:
-            return {"errors": batch["errors"], "n": 0}
+            return {**coverage, "n": 0}
         frame = application_frame(valid)
-        frame["probability"] = [r["probability"] for r in batch["results"]]
+        frame["probability"] = [r["probability"] for r in eligible]
         frame["forgone_interest"] = (frame.installment * frame.term_months - frame.loan_amnt).clip(lower=0)
-        return {**simulate(frame, lgd, rejection_multiplier), "errors": batch["errors"],
-                "model_version": batch["results"][0]["model_version"], "source": "uploaded applications"}
+        return {**simulate(frame, lgd, rejection_multiplier), **coverage,
+                "model_version": eligible[0]["model_version"], "source": "uploaded applications"}
