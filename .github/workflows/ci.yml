@@ -19,9 +19,9 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - run: ruff check src scripts tests streamlit_app.py
+      - run: ruff check src scripts tests ui streamlit_app.py
       - run: pytest
-      - run: python -m compileall -q src scripts streamlit_app.py
+      - run: python -m compileall -q src scripts ui streamlit_app.py
   container:
     needs: quality
     runs-on: ubuntu-latest

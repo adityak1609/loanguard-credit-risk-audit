@@ -3,12 +3,13 @@
 ## Local services
 
 Use Python 3.14. Install `requirements.txt` and `requirements-dev.txt` in a virtual
-environment. Start the API with `python -m uvicorn loanguard.api:app --app-dir src`
-and the UI in another terminal with `streamlit run streamlit_app.py`.
+environment. Start the public research workspace with `streamlit run streamlit_app.py`.
+Start the separate API with `python -m uvicorn loanguard.api:app --app-dir src`
+when testing API scoring or operator functions.
 
-The UI defaults to `API_URL=http://127.0.0.1:8000`. Native processes read environment
-variables; they do not automatically load `.env`. Without keys the native local
-demo is unauthenticated. SQLite logs live in ignored `runtime/predictions.db`.
+The workspace loads the shipped serving artifacts directly. Native API processes
+read environment variables. Local API scoring uses SQLite logs in
+`runtime/predictions.db` by default.
 
 For Docker, copy `.env.example` to `.env`, replace the three placeholder values,
 then run `docker compose up --build`. Use random alphanumeric values so the database
@@ -24,8 +25,8 @@ volume across container replacements. Back up this volume before deleting it.
    Increase API memory if representative batch workloads exceed its limit.
 2. Supply an external PostgreSQL `DATABASE_URL` for the API, with TLS as required
    by the database provider. Do not use ephemeral SQLite on a hosted service.
-3. Set the app's `API_URL` to the API's HTTPS URL. The Blueprint shares the generated
-   API key with the app. Keep the separately generated monitoring key for operators.
+3. Keep the separately generated monitoring key for API operators. The research
+   workspace loads its bundle from the container image.
 4. Verify the API's `/health`, then use `/docs` with the API key to call `/predict`.
 5. Create the GitHub `production` environment. Set repository/environment variables:
    `DEPLOY_ENABLED=true`, `RENDER_API_SERVICE_ID`, `RENDER_APP_SERVICE_ID`,
@@ -38,10 +39,8 @@ volume across container replacements. Back up this volume before deleting it.
    cannot race the quality gate. Without `DEPLOY_ENABLED`, deployment is skipped.
 
 This repository contains deployment configuration; committing it does not provision
-a database or activate hosted services. The former Streamlit Community Cloud app
-needs Python 3.14 plus `API_URL` and `API_KEY` configured as environment variables
-(or a compatible secrets-to-environment setup) before using this API-based version.
-Do not advertise the former link as a verified deployment of this release.
+a database or activate hosted services. Streamlit Community Cloud can run the
+research workspace using Python 3.14 and `streamlit_app.py`.
 
 References: [Render Blueprint fields](https://render.com/docs/blueprint-spec),
 [deploy a specific commit](https://api-docs.render.com/reference/create-deploy).

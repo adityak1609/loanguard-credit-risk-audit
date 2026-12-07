@@ -5,8 +5,6 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from loanguard.service import Bundle
-
 from .theme import ROOT
 
 
@@ -37,7 +35,8 @@ def report(name, *columns):
 
 
 def serving_config():
-    return read_json(ROOT / "processed/serving_config.json") or {}
+    config = read_json(ROOT / "processed/serving_config.json")
+    return config if isinstance(config, dict) else {}
 
 
 def field(data, *keys):
@@ -50,6 +49,8 @@ def field(data, *keys):
 
 @st.cache_resource(show_spinner=False)
 def load_model():
+    from loanguard.service import Bundle
+
     config = serving_config()
     manifest = config.get("manifest")
     if not manifest:

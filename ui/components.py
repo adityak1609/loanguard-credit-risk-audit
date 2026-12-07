@@ -25,8 +25,12 @@ def unavailable(command, item="This evidence"):
 
 
 def metric_tile(value, label, takeaway, path):
+    file_label = path.rsplit("/", 1)[-1].removesuffix(".json").replace("_", " ").capitalize()
     with st.container(border=True, key=f"kpi_{label.lower().replace(' ', '_')}"):
-        st.markdown(f'<p class="evidence-number">{html.escape(value)}</p>', unsafe_allow_html=True)
-        st.markdown(f"**{label}**")
-        st.caption(takeaway)
-        source(path)
+        st.markdown(
+            f'<div class="kpi-content"><div class="evidence-number">{html.escape(value)}</div>'
+            f'<div class="kpi-label">{html.escape(label)}</div>'
+            f'<div class="kpi-takeaway">{html.escape(takeaway)}</div>'
+            f'<a class="source-link" href="{REPO}/blob/main/{path}">{file_label}</a></div>',
+            unsafe_allow_html=True,
+        )

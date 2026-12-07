@@ -10,9 +10,11 @@ RUN useradd --create-home --uid 10001 app
 COPY --chown=app:app src ./src
 COPY --chown=app:app scripts ./scripts
 COPY --chown=app:app models/registry.json ./models/registry.json
-COPY --chown=app:app processed/manifest.json processed/booster.txt processed/calibration.json processed/feature_spec.json processed/training_profile.json processed/portfolio_sample.csv processed/validation_bins.csv ./processed/
+COPY --chown=app:app processed/manifest.json processed/booster.txt processed/calibration.json processed/feature_spec.json processed/training_profile.json processed/portfolio_sample.csv processed/validation_bins.csv processed/serving_config.json ./processed/
 COPY --chown=app:app reports ./reports
-COPY --chown=app:app streamlit_app.py ui.css ./
+COPY --chown=app:app streamlit_app.py ./
+COPY --chown=app:app ui ./ui
+COPY --chown=app:app assets ./assets
 COPY --chown=app:app .streamlit ./.streamlit
 RUN mkdir -p runtime && chown app:app runtime
 USER app

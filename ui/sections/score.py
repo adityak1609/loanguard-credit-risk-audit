@@ -1,5 +1,5 @@
 """Interactive historical-policy scoring with the shipped model."""
-from html import escape
+from math import isfinite
 
 import altair as alt
 import pandas as pd
@@ -129,7 +129,7 @@ def input_panel():
         st.session_state.setdefault(f"score_{name}", profile[name])
     result = {}
     for group, names in GROUPS.items():
-        with st.expander(group, expanded=group == "Loan"):
+        with st.expander(group):
             for name in names:
                 result[name] = input_widget(name)
     with st.expander("More details"):
@@ -154,7 +154,8 @@ def risk_ruler(probability, base_rate, threshold, interval):
         {"start": review_start, "end": threshold, "color": REVIEW, "zone": "Manual review"},
         {"start": threshold, "end": 1, "color": DECLINE, "zone": "Decline"},
     ])
-    x = alt.X("start:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(title=None, format="%"))
+    axis = alt.Axis(title=None, format="%", values=[0, .25, .5, .75, 1])
+    x = alt.X("start:Q", scale=alt.Scale(domain=[0, 1]), axis=axis)
     scale = alt.Chart(zones).mark_rect(y=28, y2=41, opacity=.85).encode(
         x=x, x2="end:Q", color=alt.Color("color:N", scale=None), tooltip=["zone:N"],
     )
@@ -165,7 +166,7 @@ def risk_ruler(probability, base_rate, threshold, interval):
     if base_rate is not None:
         markers.append({"value": base_rate, "marker": "Historical base rate", "color": ACCENT})
     rules = alt.Chart(pd.DataFrame(markers)).mark_rule(y=16, y2=53, strokeWidth=2.5).encode(
-        x=alt.X("value:Q", axis=None), color=alt.Color("color:N", scale=None),
+        x=alt.X("value:Q", axis=axis), color=alt.Color("color:N", scale=None),
         tooltip=["marker:N", alt.Tooltip("value:Q", format=".1%")],
     )
     chart = scale + rules
@@ -232,12 +233,23 @@ def typical_hints(inputs):
         st.caption("Typical input ranges are unavailable. Generate them with `python scripts/export_ui_stats.py`.")
         return
     grade_ranges = field(ranges, "interest_ranges_by_grade", inputs["grade"])
-    if grade_ranges and not grade_ranges[0] <= inputs["int_rate"] <= grade_ranges[1]:
-        st.warning(f"Interest is outside the typical range for grade {escape(inputs['grade'])} "
+    if isinstance(grade_ranges, list) and len(grade_ranges) == 2 and not (
+        grade_ranges[0] <= inputs["int_rate"] <= grade_ranges[1]
+    ):
+        st.warning(f"Interest is outside the typical range for grade {inputs['grade']} "
                    f"({grade_ranges[0]:.1f}%–{grade_ranges[1]:.1f}%).")
+    ranges_by_input = field(ranges, "numeric_input_ranges") or {}
+    unusual = []
+    for name, value in inputs.items():
+        interval = ranges_by_input.get(name)
+        if isinstance(value, (int, float)) and isinstance(interval, list) and len(interval) == 2:
+            if not interval[0] <= value <= interval[1]:
+                unusual.append(FEATURE_LABELS[name])
+    if unusual:
+        st.caption("Outside the typical historical range · " + ", ".join(unusual))
 
 
-def render_verdict(result, inputs, config, model):
+def render_verdict(result, inputs, config):
     probability = result["probability"]
     threshold = config["threshold"]
     name, color, reason = verdict(probability, threshold)
@@ -257,6 +269,8 @@ def render_verdict(result, inputs, config, model):
     st.caption("The review band is a display convention at 60% of the cutoff. Historical approvals use one cutoff.")
     typical_hints(inputs)
 
+
+def render_stakes(result, inputs):
     payment = result["policy"]["monthly_payment"]
     lgd = field(report("data_summary.json"), "empirical_lgd")
     stakes = {
@@ -267,10 +281,16 @@ def render_verdict(result, inputs, config, model):
     for column, (label, value) in zip(st.columns(3), stakes.items()):
         column.metric(label, value)
     st.caption(f"Historical loss given default (share of principal lost) {formatted(lgd, '.1%')}.")
-    with st.expander("What would move this score?"):
+
+
+def render_sensitivity(model, inputs, probability):
+    sensitivity_panel = st.expander("What would move this score?", on_change="rerun",
+                                    key="score_sensitivity")
+    with sensitivity_panel:
         st.caption("Model sensitivity, for illustration only. Each row changes one input. "
                    "Pricing inputs stay fixed.")
-        sensitivity(model, inputs, probability)
+        if sensitivity_panel.open:
+            sensitivity(model, inputs, probability)
 
 
 @st.fragment
@@ -291,18 +311,21 @@ def score_tool():
             st.session_state.score_profile = inputs
             sync_scenario(inputs)
             config = serving_config()
-            if not isinstance(config.get("threshold"), (float, int)):
+            threshold = config.get("threshold")
+            if not isinstance(threshold, (float, int)) or not isfinite(threshold) or not 0 < threshold <= 1:
                 unavailable("python scripts/build_serving_bundle.py", "The decision cutoff")
                 return
             try:
                 model = load_model()
                 result = model.score([application])[0]
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, ImportError):
                 unavailable("python scripts/build_serving_bundle.py", "The scoring bundle")
                 return
-            render_verdict(result, inputs, config, model)
+            render_verdict(result, inputs, config)
     with st.container(border=True, key="score_drivers"):
         driver_chart(result, inputs)
+        render_sensitivity(model, inputs, result["probability"])
+        render_stakes(result, inputs)
 
 
 def render():
@@ -314,21 +337,20 @@ def render():
     leaky = formatted(field(leakage, "leaky_auc"), ".4f")
     tiles = [
         (formatted(honest, ".3f"), "Honest AUC",
-         f"Post-loan inputs push the leakage experiment to {leaky}.", "processed/serving_config.json"),
+         f"With post-loan inputs, AUC rises to {leaky}.", "processed/serving_config.json"),
         (formatted(field(config, "metrics", "ece"), ".3f"), "Calibration error",
-         "Average gap between predicted and observed rates across score bands.", "processed/serving_config.json"),
+         "Average gap between forecast and observed rates.", "processed/serving_config.json"),
         (money_millions(field(decision, "test", "savings_vs_approve_all")), "Estimated loss avoided",
-         "Versus approving every test loan, under the audit’s loss assumptions.", "reports/decision.json"),
+         "Versus approving all test loans at the audit’s loss assumption.", "reports/decision.json"),
         (formatted(field(horizon, "auc_drop"), ".3f"), "Fixed-window drift",
-         "Ranking still slips when each vintage gets the same observation window.", "reports/horizon_validation.json"),
+         "AUC drops even with equal observation windows.", "reports/horizon_validation.json"),
     ]
     st.title("Can you trust this credit score?")
-    st.write("Score a synthetic LendingClub application and trace the evidence behind the estimate.")
-    st.caption("Research demo · Historical accepted loans · Terminal outcomes among resolved loans")
+    st.write("Explore a synthetic application in this audit of resolved LendingClub loans.")
     with st.container(key="score_kpis"):
         for column, tile in zip(st.columns(4, gap="small"), tiles):
             with column:
                 metric_tile(*tile)
+    score_tool()
     st.button("Read the seven audit findings", on_click=lambda: st.session_state.update(section="Audit"),
               icon=":material/arrow_forward:")
-    score_tool()

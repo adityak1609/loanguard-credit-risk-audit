@@ -1,11 +1,10 @@
-﻿"""Streamlit entry point for the LoanGuard research workspace."""
+"""Streamlit entry point for the LoanGuard research workspace."""
 import sys
 from pathlib import Path
 
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from ui.sections import score
 from ui.theme import apply_style
 
 st.set_page_config(page_title="LoanGuard | Credit risk audit", layout="wide")
@@ -17,6 +16,7 @@ section = st.radio(
     horizontal=True, label_visibility="collapsed",
 )
 if section == "Score":
+    from ui.sections import score
     score.render()
 elif section == "Audit":
     from ui.sections import audit

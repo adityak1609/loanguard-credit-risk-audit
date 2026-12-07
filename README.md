@@ -1,5 +1,7 @@
 # LoanGuard: A Credit-Risk Model Audit
 
+![LoanGuard Score workspace with four audit metrics and the example loan’s risk ruler](docs/img/loanguard-1280.png)
+
 [![CI](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/)
@@ -11,21 +13,23 @@
 LoanGuard is an audit of a credit-default model trained on more than 1.35 million
 LendingClub loans. The goal is not simply to produce a high score. It is to check
 whether the score is honest, usable, and reproducible. The application includes
-individual assessment, batch scoring, a portfolio simulator, audit reports, and
-live monitoring in a white-and-blue workspace.
+live synthetic scoring, seven interactive audit findings, and a method guide.
+The separate FastAPI service supports assessment, batch scoring, portfolio
+simulation, and monitoring.
 
-![LoanGuard API walkthrough using real local responses](docs/demo.gif)
+[Watch the API walkthrough](docs/demo.gif)
 
 ```mermaid
 flowchart LR
-    User[Streamlit workspace] --> API[FastAPI + shared validation]
-    API --> Service[Scoring service]
+    User[Streamlit workspace] --> Model[Native LightGBM + calibration + cached SHAP]
+    User --> Reports[Historical audit + sample portfolio]
+    API[FastAPI + shared validation] --> Service[Scoring service]
     Registry[Versioned manifest + hashes] --> Service
     Service --> Model[Native LightGBM + calibration + cached SHAP]
     Service --> DB[(PostgreSQL telemetry)]
     DB --> Monitoring[PSI + geographic screen]
     Monitoring --> API
-    Reports[Historical audit + sample portfolio] --> API
+    Reports --> API
     Candidate[Scheduled candidate evaluation] --> Review[Human review]
     Review --> Registry
 ```
@@ -100,21 +104,26 @@ fairness assessment because the dataset has no protected-class labels.
 
 ## Run the app
 
-The trained artifacts are included, so the demo does not require the raw dataset.
-Use Python 3.14 and run both processes in separate terminals:
+The trained artifacts are included. Use Python 3.14 and start the workspace directly:
 
 ```bash
 pip install -r requirements.txt
-python -m uvicorn loanguard.api:app --app-dir src --host 127.0.0.1 --port 8000
-```
-
-```bash
 streamlit run streamlit_app.py
 ```
 
-Open the UI at **http://localhost:8501** and OpenAPI docs at **http://localhost:8000/docs**.
-Local logs persist in SQLite. The Streamlit process calls the API and does not load
-the model itself. Metrics, thresholds and model version come from its verified manifest.
+```bash
+python -m uvicorn loanguard.api:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+Open the workspace at **http://localhost:8501**. The second command starts the
+optional API, with documentation at **http://localhost:8000/docs**. The workspace
+loads the verified bundle directly and uses the historical cost cutoff with a
+labelled illustrative review band. The API has its own serving policy and logs.
+
+For [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy),
+select `streamlit_app.py` and Python 3.14. The workspace uses tracked artifacts
+and reports. To add the optional input reference ranges, run
+`python scripts/export_ui_stats.py` and commit `reports/ui_input_ranges.json`.
 
 ### Run with Docker
 
@@ -153,7 +162,7 @@ All experiments use seed `42`. Generated summaries are stored in `reports/`.
 ```bash
 pip install -r requirements-dev.txt
 pytest
-ruff check src scripts tests streamlit_app.py
+ruff check src scripts tests ui streamlit_app.py
 ```
 
 The test suite covers feature engineering, train/serve parity, leakage guards,
