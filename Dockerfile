@@ -15,6 +15,7 @@ COPY --chown=app:app reports ./reports
 COPY --chown=app:app streamlit_app.py ./
 COPY --chown=app:app ui ./ui
 COPY --chown=app:app assets ./assets
+COPY --chown=app:app static ./static
 COPY --chown=app:app .streamlit ./.streamlit
 RUN mkdir -p runtime && chown app:app runtime
 USER app

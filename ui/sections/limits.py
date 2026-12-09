@@ -3,7 +3,7 @@ from html import escape
 
 import streamlit as st
 
-from ..components import formatted
+from ..components import formatted, page_intro
 from ..data import field, report, serving_config
 from ..theme import REPO
 
@@ -16,8 +16,7 @@ def details(rows):
 
 
 def render():
-    st.title("Limits & method")
-    st.write("What the historical LendingClub data can tell us, and how to reproduce the audit.")
+    page_intro("Limits & method", "What the historical LendingClub data can tell us, and how to reproduce the audit.")
     with st.container(border=True, key="evidence_limits"):
         st.header("Where the evidence stops")
         details([
@@ -54,8 +53,12 @@ def render():
         st.header("Reproduce the audit")
         st.write("Place the historical LendingClub accepted-loans CSV in the repository root. "
                  "The repository guide documents the download and setup.")
-        st.markdown(f"[Repository]({REPO}) · [Model card]({REPO}/blob/main/MODEL_CARD.md) · "
-                    f"[Technical notes]({REPO}/blob/main/TECHNICAL.md)")
+        with st.container(horizontal=True, gap="small"):
+            for label, path in (
+                ("Repository", ""), ("Model card", "/blob/main/MODEL_CARD.md"),
+                ("Technical notes", "/blob/main/TECHNICAL.md"),
+            ):
+                st.link_button(label, f"{REPO}{path}", icon=":material/arrow_outward:")
         with st.expander("Commands in run order"):
             st.code(
                 "python scripts/prepare_data.py\n"

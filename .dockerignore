@@ -23,6 +23,8 @@
 !ui/**
 !assets/
 !assets/**
+!static/
+!static/risk-terrain.webp
 !.streamlit/
 !.streamlit/**
 **/__pycache__/

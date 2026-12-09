@@ -7,24 +7,39 @@ import pandas as pd
 import streamlit as st
 
 from ..charts import show
-from ..components import formatted, money_millions, source, unavailable
+from ..components import formatted, money_millions, page_intro, source, unavailable
 from ..data import field, report
 from ..labels import FEATURE_LABELS, MODEL_LABELS
 from ..theme import ACCENT, BASELINE, DECLINE, INK, REPO
 
 
+TOPICS = {
+    "baseline": "Model ranking",
+    "calibration": "Calibration",
+    "economics": "Loan economics",
+    "vintage": "Vintage effects",
+    "leakage": "Leakage",
+    "drift": "Drift",
+    "fairness": "Geography",
+}
+
+
 @contextmanager
 def evidence(key, question, sources, command, method):
     with st.container(border=True, key=f"evidence_{key}"):
-        st.header(question)
-        yield
-        primary = sources[0]
-        source(f"reports/{primary}", primary)
-        with st.expander("Method and reproduction"):
-            st.write(method)
-            st.code(command, language="bash")
-            if len(sources) > 1:
-                st.markdown(" · ".join(f"[{path}]({REPO}/blob/main/reports/{path})" for path in sources[1:]))
+        summary, analysis = st.columns([1, 1.65], gap="large")
+        with summary:
+            st.header(question, anchor=f"study-{key}")
+        with analysis:
+            yield summary
+        with summary:
+            primary = sources[0]
+            source(f"reports/{primary}", primary)
+            with st.expander("Method and reproduction"):
+                st.write(method)
+                st.code(command, language="bash")
+                if len(sources) > 1:
+                    st.markdown(" · ".join(f"[{path}]({REPO}/blob/main/reports/{path})" for path in sources[1:]))
 
 
 def finding(value, copy, *, adverse=False):
@@ -43,13 +58,14 @@ def bars(frame, category, measure, palette, *, fmt=".3f", height=165, domain=Non
         x=x,
         y=alt.Y(f"{category}:N", title=None, sort=list(frame[category]), axis=alt.Axis(labelLimit=150)),
     )
-    bar = base.mark_bar(size=14).encode(
+    marks = {"size": 12, "cornerRadiusEnd": 3}
+    bar = base.mark_bar(**marks).encode(
         color=alt.Color("Color:N", scale=None),
         tooltip=[f"{category}:N", alt.Tooltip(f"{measure}:Q", format=fmt)],
-    ) if palette is None else base.mark_bar(size=14, color=palette).encode(
+    ) if palette is None else base.mark_bar(**marks, color=palette).encode(
         tooltip=[f"{category}:N", alt.Tooltip(f"{measure}:Q", format=fmt)]
     )
-    labels = base.mark_text(align="left", dx=5, color=INK, fontSize=12).encode(
+    labels = base.mark_text(align="left", dx=5, color=INK, font="monospace", fontSize=11).encode(
         text=alt.Text(f"{measure}:Q", format=fmt),
     )
     return (bar + labels).properties(height=height)
@@ -59,7 +75,7 @@ def baselines():
     cmd = "python scripts/run_baselines.py"
     with evidence("baseline", "Does it beat the lender’s own scorecard?", ["baselines.csv"], cmd,
                   "Each model ranks the same held-out loans. AUC measures how often a defaulted "
-                  "loan is ranked above a repaid loan. Random ranking scores 0.5."):
+                  "loan is ranked above a repaid loan. Random ranking scores 0.5.") as summary:
         data = report("baselines.csv", "model", "auc")
         if data is None:
             unavailable(cmd)
@@ -69,8 +85,9 @@ def baselines():
         full = data.loc[data.model.eq("full"), "auc"]
         incumbent = data.loc[data.model.eq("incumbent_only"), "auc"]
         delta = None if full.empty or incumbent.empty else float(full.iloc[0] - incumbent.iloc[0])
-        finding(formatted(delta, "+.3f"), "AUC gain over the incumbent scorecard on this historical split."
-                if delta is not None else "The comparison requires both model rows.")
+        with summary:
+            finding(formatted(delta, "+.3f"), "AUC gain over the incumbent scorecard on this historical split."
+                    if delta is not None else "The comparison requires both model rows.")
         show(bars(frame.dropna(subset=["Model"]), "Model", "auc", None, domain=[0, 1]),
              "Held-out AUC by model", "Ranking performance on the same set of loans.", height=165)
 
@@ -81,10 +98,9 @@ def calibration():
     with evidence("calibration", "Are the outputs real probabilities?", sources, cmd,
                   "Loans are grouped by predicted probability and compared with observed default "
                   "rates. A point above the diagonal means the model underestimated risk in that group. "
-                  "Points represent bins of different sizes."):
+                  "Points represent bins of different sizes.") as summary:
         variants = {"Calibrated": ("reliability_calibrated.csv", "unweighted_isotonic", ACCENT),
                     "Class-weighted": ("reliability_weighted.csv", "weighted_raw", DECLINE)}
-        summary = st.container()
         choice = st.radio("Probability variant", list(variants), horizontal=True)
         file, name, color = variants[choice]
         frame = report(file, "mean_predicted", "observed_rate", "n")
@@ -120,13 +136,14 @@ def economics():
     with evidence("economics", "What cutoff do the economics imply?", sources, cmd,
                   "The validation search trades default principal loss against forgone interest. "
                   "The reported cutoff is the midpoint of the near-optimal validation band. The "
-                  "curve shows the held-out test set. Each loss assumption below has its own fitted cutoff."):
+                  "curve shows the held-out test set. Each loss assumption below has its own fitted cutoff.") as panel:
         summary = report("decision.json")
         cutoff = field(summary, "threshold_selected_on_val")
         savings = field(summary, "test", "savings_vs_approve_all")
         approval = field(summary, "test", "approval_rate")
-        finding(money_millions(savings), f"Estimated loss avoided vs approving all. "
-                f"Approval at the historical cutoff was {formatted(approval, '.1%')}.")
+        with panel:
+            finding(money_millions(savings), f"Estimated loss avoided vs approving all. "
+                    f"Approval at the historical cutoff was {formatted(approval, '.1%')}.")
         frame = report("cost_curve_test.csv", "threshold", "total_cost")
         interval = field(summary, "val", "flat_region")
         if frame is None:
@@ -177,11 +194,12 @@ def vintage():
     with evidence("vintage", "Did performance decay, or did the test cohort change?", sources, cmd,
                   "Resolved-only vintage comparisons select loans that reached a final status by the "
                   "snapshot. The fixed-window study keeps eligible loans for the same length of time, "
-                  "using a delinquency-date proxy. The targets and eligible cohorts differ."):
+                  "using a delinquency-date proxy. The targets and eligible cohorts differ.") as summary:
         resolved = field(report("temporal.json"), "auc_drop")
         fixed = field(report("horizon_validation.json"), "auc_drop")
         drop = f"{resolved:.3f} → {fixed:.3f}" if resolved is not None and fixed is not None else "Not available"
-        finding(drop, "The AUC decline is smaller with a fixed observation window.")
+        with summary:
+            finding(drop, "The AUC decline is smaller with a fixed observation window.")
         if resolved is not None and fixed is not None:
             frame = pd.DataFrame({"Cohort": ["Resolved only", "Fixed window"],
                                   "Drop": [resolved, fixed], "Color": [DECLINE, ACCENT]})
@@ -210,7 +228,7 @@ def vintage():
                 text=name, align="right", dx=-4, dy=-9, color=color,
             ).encode(x=x, y=y)
         show(chart, "Default rates by origination year",
-             "Red is resolved only. Blue uses a fixed observation window.")
+             "The labeled lines compare resolved loans with a fixed observation window.")
         st.caption("Each line uses a different definition of default.")
 
 
@@ -218,13 +236,14 @@ def leakage():
     cmd = "python scripts/leakage_demo.py"
     with evidence("leakage", "Why can public scores look almost perfect?", ["leakage_demo.json"], cmd,
                   "The experiment holds the model family and split fixed and adds information "
-                  "available only after origination. That information is unavailable at application time."):
+                  "available only after origination. That information is unavailable at application time.") as summary:
         data = report("leakage_demo.json")
         valid, leaked = field(data, "valid_auc"), field(data, "leaky_auc")
         if valid is None or leaked is None:
             unavailable(cmd)
             return
-        finding(f"{valid:.3f} → {leaked:.4f}", "AUC rises when the model sees post-loan information.", adverse=True)
+        with summary:
+            finding(f"{valid:.3f} → {leaked:.4f}", "AUC rises when the model sees post-loan information.", adverse=True)
         selections = {"Application time": (valid, ACCENT), "Post-loan leakage": (leaked, DECLINE)}
         choice = st.radio("Feature availability", list(selections), horizontal=True)
         measure, color = selections[choice]
@@ -246,11 +265,12 @@ def drift():
     with evidence("drift", "What explains the remaining drift?", sources, cmd,
                   "The study tests feature families and training windows. Population Stability Index "
                   "(PSI) summarizes how much an input distribution shifted. It measures change in "
-                  "the inputs themselves. The economic mechanism is unknown."):
+                  "the inputs themselves. The economic mechanism is unknown.") as panel:
         summary = report("drift_diagnosis.json")
         recovered = field(summary, "share_of_original_drop_recovered")
-        finding(formatted(recovered, ".0%"), "Share of the fixed-window AUC drop recovered by refreshing "
-                "training with 2015 data. The mechanism is unknown.")
+        with panel:
+            finding(formatted(recovered, ".0%"), "Share of the fixed-window AUC drop recovered by refreshing "
+                    "training with 2015 data. The mechanism is unknown.")
         ablation = report("drift_feature_ablation.csv", "feature_set", "auc_drop")
         if ablation is None:
             unavailable(cmd, "Feature-family results")
@@ -284,11 +304,10 @@ def fairness():
     with evidence("fairness", "Does approval vary by geography?", sources, cmd,
                   "Group approval is divided by the highest group approval rate for the same proxy. "
                   "Declines were uncommon under the historical cutoff. Geography can surface signals "
-                  "for review. The dataset lacks protected-class labels for a legal fairness assessment."):
+                  "for review. The dataset lacks protected-class labels for a legal fairness assessment.") as hero:
         summary = report("fairness_summary.json")
         limit = field(summary, "screening_threshold")
         scopes = {"State": ("addr_state", "fairness_addr_state.csv"), "Masked ZIP": ("zip_code", "fairness_zip_code.csv")}
-        hero = st.container()
         scope = st.radio("Geographic proxy", list(scopes), horizontal=True)
         key, file = scopes[scope]
         minimum = field(summary, "proxies", key, "minimum_adverse_impact_ratio")
@@ -326,7 +345,9 @@ def fairness():
 
 
 def render():
-    st.title("The evidence behind the score")
-    st.write("How the model ranks risk, how its estimates hold up over time, and where the evidence ends.")
+    page_intro("The evidence behind the score",
+               "How the model ranks risk, how its estimates hold up over time, and where the evidence ends.")
+    links = "".join(f'<a href="#study-{key}" target="_self">{label}</a>' for key, label in TOPICS.items())
+    st.markdown(f'<nav class="study-index" aria-label="Audit findings">{links}</nav>', unsafe_allow_html=True)
     for card in (baselines, calibration, economics, vintage, leakage, drift, fairness):
         card()

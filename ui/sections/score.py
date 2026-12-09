@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from loanguard.schemas import EXAMPLE, LoanApplication
 
 from ..charts import show
-from ..components import formatted, metric_tile, money_millions, unavailable
+from ..components import formatted, metric_panel, money_millions, score_intro, spark_bars, unavailable
 from ..data import field, load_model, report, serving_config
 from ..labels import FEATURE_LABELS, category_label, driver_label
 from ..theme import APPROVE, DECLINE, REVIEW
@@ -124,14 +124,16 @@ def input_widget(name):
 def preset_panel():
     current = {field: st.session_state[f"score_{field}"] for field in EXAMPLE}
     with st.container(key="score_presets"):
-        st.markdown("**Sample applications**")
+        st.markdown('<h2 class="scenario-title"><span class="lab-icon" aria-hidden="true">'
+                    '<i></i><i></i><i></i></span>Scenario lab</h2>', unsafe_allow_html=True)
+        st.markdown('<span class="sample-label">Sample applications</span>', unsafe_allow_html=True)
         for column, (name, preset) in zip(st.columns(3, gap="small"), PRESETS.items()):
             column.button(name, key=f"preset_{name}", on_click=select_preset, args=(name,),
                           type="primary" if current == preset else "secondary", width="stretch")
 
 
 def input_panel():
-    st.subheader("Application inputs")
+    st.markdown('<h3 class="lab-card-title">Application inputs</h3>', unsafe_allow_html=True)
     result = {}
     with st.container(key="primary_inputs"):
         for column, name in zip(st.columns([1.35, 1], gap="small"), ("loan_amnt", "term_months")):
@@ -172,7 +174,7 @@ def risk_ruler(probability, base_rate, threshold, interval):
     labels = [
         ("probability", "This score", f"{probability:.1%}"),
         ("base", "Historical rate", base),
-        ("cutoff", "Cost cutoff", f"{threshold:.0%}"),
+        ("cutoff", "Policy cutoff", f"{threshold:.0%}"),
         ("band", "Near-optimal cost band", band_label),
     ]
     key = "".join(
@@ -187,7 +189,9 @@ def risk_ruler(probability, base_rate, threshold, interval):
         f'<span class="ruler-pin ruler-cutoff" style="--at:{threshold:.4%}"></span>'
         f'<span class="ruler-pin ruler-probability" style="--at:{probability:.4%}"></span>'
         '<div class="ruler-ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>'
-        f'</div><dl class="ruler-key">{key}</dl>'
+        '</div><div class="ruler-zones">'
+        '<span>Approve</span><span>Review</span><span>Decline</span></div>'
+        f'<dl class="ruler-key">{key}</dl>'
         f'<p class="ruler-note">Illustrative review starts at {review_start:.1%}. The historical policy uses one cutoff.</p>'
         '</section>',
         unsafe_allow_html=True,
@@ -204,7 +208,7 @@ def driver_chart(prediction, inputs):
          "Effect": "Raises risk" if driver["contribution"] > 0 else "Lowers risk"}
         for driver in drivers
     ])
-    chart = alt.Chart(frame).mark_bar(size=13).encode(
+    chart = alt.Chart(frame).mark_bar(size=12, cornerRadiusEnd=3).encode(
         x=alt.X("Log-odds:Q", title=None),
         y=alt.Y("Feature:N", sort=list(frame["Feature"]), title=None, axis=alt.Axis(labelLimit=180)),
         color=alt.Color("Effect:N", scale=alt.Scale(
@@ -273,13 +277,18 @@ def render_verdict(result, inputs, config):
     delta_label = "" if delta is None else (
         f'<span class="score-delta">{delta * 100:+.1f} pp vs previous</span>'
     )
+    defaults = round(probability * 100)
+    full_rows, remaining_dots = divmod(defaults, 10)
     st.markdown(
-        '<div class="score-headline"><h2>Estimated default risk</h2>'
-        f'<span class="decision-label" style="color:{color}">{name}</span></div>'
-        f'<div class="score-estimate"><div class="evidence-number probability">{probability:.1%}</div>'
-        f'{delta_label}</div>'
-        f'<p class="score-context">About {round(probability * 100)} in 100 similar resolved loans would default.</p>'
-        f'<p class="score-reason">{reason}</p>',
+        '<div class="score-headline"><h3 class="lab-card-title">Estimated default risk</h3>'
+        f'<span class="decision-label" style="--status:{color}">{name}</span></div>'
+        '<div class="score-estimate"><div>'
+        f'<div class="probability">{probability * 100:.1f}<span>%</span></div>{delta_label}'
+        f'<p class="score-context">About <strong>{defaults} in 100</strong> similar resolved loans '
+        'would default.</p>'
+        f'<p class="score-reason">{reason}</p></div>'
+        f'<div class="score-sample" aria-hidden="true" style="--full:{full_rows * 10}%;'
+        f'--part:{remaining_dots * 10}%"></div></div>',
         unsafe_allow_html=True,
     )
     risk_ruler(probability, field(config, "metrics", "base_rate"), threshold,
@@ -294,7 +303,7 @@ def render_stakes(result, inputs):
         "Scheduled interest": f"${max(0, payment * inputs['term_months'] - inputs['loan_amnt']):,.0f}",
         "Loss if it defaults": f"${lgd * inputs['loan_amnt']:,.0f}" if lgd is not None else "Not available",
     }
-    st.subheader("Loan economics")
+    st.markdown('<h3 class="lab-card-title">Loan economics</h3>', unsafe_allow_html=True)
     rows = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in stakes.items())
     st.markdown(f'<dl class="loan-economics">{rows}</dl>', unsafe_allow_html=True)
     assumption = formatted(lgd, ".1%")
@@ -320,7 +329,7 @@ def score_tool():
         st.session_state.setdefault(f"score_{name}", st.session_state.score_profile[name])
     preset_panel()
     with st.container(key="score_tool"):
-        verdict_column, edit_column = st.columns([1.15, 1], gap="medium")
+        verdict_column, edit_column = st.columns([1.12, 1], gap="small")
         with edit_column, st.container(border=True, key="score_editor"):
             inputs = input_panel()
         with verdict_column, st.container(border=True, key="score_verdict"):
@@ -345,7 +354,7 @@ def score_tool():
                 return
             render_verdict(result, inputs, config)
     with st.container(key="score_details"):
-        drivers, stakes = st.columns([1.65, 1], gap="medium")
+        drivers, stakes = st.columns([1.12, 1], gap="small")
         with drivers, st.container(border=True, key="score_drivers"):
             driver_chart(result, inputs)
             render_sensitivity(model, inputs, result["probability"])
@@ -361,23 +370,23 @@ def render():
     honest = field(config, "metrics", "auc")
     leaky = field(leakage, "leaky_auc")
     tiles = [
-        (formatted(honest, ".3f"), "Honest AUC",
-         f"With post-loan inputs, AUC rises to {leaky:.4f}." if leaky is not None else "Leakage comparison unavailable.",
-         "processed/serving_config.json", "Model metrics"),
-        (formatted(field(config, "metrics", "ece"), ".3f"), "Calibration error",
-         "Gap between predicted and observed rates.", "processed/serving_config.json", "Model metrics"),
-        (money_millions(field(decision, "test", "savings_vs_approve_all")), "Estimated loss avoided",
-         "Compared with approving all test loans.", "reports/decision.json", "Cost analysis"),
-        (formatted(field(horizon, "auc_drop"), ".3f"), "Fixed-window drift",
-         "AUC drop with equal observation windows.", "reports/horizon_validation.json", "Time validation"),
+        ("monitoring", formatted(honest, ".3f"), "Honest AUC",
+         f"With post-loan leakage: {leaky:.4f}." if leaky is not None else "Leakage comparison unavailable.",
+         "processed/serving_config.json", "Model metrics",
+         spark_bars(report("baselines.csv", "auc"), "auc", "Relative test AUC across five benchmark models")),
+        ("adjust", formatted(field(config, "metrics", "ece"), ".3f"), "Calibration error",
+         "Predicted vs. observed default rates.", "processed/serving_config.json", "Model metrics",
+         spark_bars(report("reliability_calibrated.csv", "observed_rate"), "observed_rate",
+                    "Relative observed default rates by probability bin")),
+        ("savings", money_millions(field(decision, "test", "savings_vs_approve_all")), "Estimated loss avoided",
+         "Against approving all test loans.", "reports/decision.json", "Cost analysis",
+         spark_bars(report("cost_curve_test.csv", "total_cost"), "total_cost", "Relative test cost by cutoff")),
+        ("show_chart", formatted(field(horizon, "auc_drop"), ".3f"), "Fixed-window drift",
+         "AUC drop over equal time windows.", "reports/horizon_validation.json", "Time validation",
+         spark_bars(report("horizon_per_year.csv", "auc"), "auc", "Relative fixed-window AUC by year")),
     ]
-    with st.container(key="score_intro"):
-        st.title("Explore a loan score")
-        st.write("Score a synthetic loan and explore the audit behind the estimate.")
-    with st.container(key="score_kpis"):
-        for column, tile in zip(st.columns(4, gap="small"), tiles):
-            with column:
-                metric_tile(*tile)
+    score_intro(report("data_summary.json"))
+    metric_panel(tiles)
     score_tool()
     st.button("Read the seven audit findings", on_click=lambda: st.session_state.update(section="Audit"),
               icon=":material/arrow_forward:")
