@@ -60,7 +60,7 @@ On the held-out random test split:
 | Metric | Value |
 |---|---:|
 | ROC AUC | 0.7242 |
-| Average precision | 0.3943 |
+| Average precision | 0.3898 |
 | Brier score | 0.1428 |
 | Expected calibration error | 0.0019 |
 | Observed default rate | 19.97% |

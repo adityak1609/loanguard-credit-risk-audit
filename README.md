@@ -1,6 +1,6 @@
 # LoanGuard: A Credit-Risk Model Audit
 
-![LoanGuard Score workspace with four audit metrics and the example loan’s risk ruler](docs/img/loanguard-1280.png)
+![LoanGuard Score workspace with a model snapshot, scenario presets, and the Prime loan’s default risk](docs/img/loanguard-1280.png)
 
 [![CI](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/adityak1609/loanguard-credit-risk-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -8,7 +8,8 @@
 
 **[Run the application](#run-the-app)** · **[Deploy and operate](docs/OPERATIONS.md)** ·
 **[Read the model card](MODEL_CARD.md)** ·
-**[See the technical details](TECHNICAL.md)**
+**[See the technical details](TECHNICAL.md)** ·
+**[Interview walkthrough](docs/INTERVIEW_GUIDE.md)**
 
 LoanGuard is an audit of a credit-default model trained on more than 1.35 million
 LendingClub loans. The goal is not simply to produce a high score. It is to check

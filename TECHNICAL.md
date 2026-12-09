@@ -730,6 +730,8 @@ diffable across runs.
 
 ## 12. Interview quick-reference
 
+The [interview walkthrough](docs/INTERVIEW_GUIDE.md) connects the pipeline, live demo, and audit findings in a presentation order.
+
 Likely questions and where the answer lives:
 
 | Question | Section |
