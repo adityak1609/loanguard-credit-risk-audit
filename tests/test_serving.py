@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from loanguard.api import MAX_BODY, create_app
 from loanguard.config import ROOT
-from loanguard.portfolio import simulate
+from loanguard.portfolio import compare_policies, simulate
 from loanguard.registry import Registry, load_manifest
 from loanguard.schemas import EXAMPLE, LoanApplication, application_frame
 from loanguard.service import Bundle
@@ -127,6 +127,41 @@ def test_portfolio_expected_cost_and_endpoints():
     assert result["approval_rate"] == .5
     frame["probability"] = [0, 1]
     assert simulate(frame, 0, 1)["curve"][-1]["approval_rate"] == 1
+
+
+def test_policy_comparison_counts_historical_outcomes_and_costs():
+    frame = pd.DataFrame({
+        "probability": [.1, .4, .45, .5, .9, 1],
+        "target": [0, 1, 0, 1, 0, 1],
+        "loan_amnt": [100] * 6,
+        "forgone_interest": [20] * 6,
+    })
+    result = compare_policies(frame, .4, .5, .5)
+    baseline, comparison = result["policy_a"], result["policy_b"]
+    assert (baseline["approved"], baseline["defaults_approved"], baseline["cost"]) == (1, 0, 40)
+    assert (comparison["approved"], comparison["defaults_approved"], comparison["cost"]) == (3, 1, 70)
+    assert comparison["approval_rate"] == .5
+    assert result["switched_count"] == 2
+    assert result["switched_defaults"] == 1
+
+    reversed_result = compare_policies(frame, .5, .4, .5)
+    assert reversed_result["policy_a"] == comparison
+    assert reversed_result["policy_b"] == baseline
+    assert reversed_result["switched_count"] == 2
+    assert reversed_result["switched_defaults"] == 1
+
+    same_policy = compare_policies(frame, 1, 1, .5)
+    assert same_policy["policy_a"] == same_policy["policy_b"]
+    assert same_policy["policy_a"]["approved"] == 5
+    assert same_policy["switched_count"] == same_policy["switched_defaults"] == 0
+
+
+@pytest.mark.parametrize("unobserved", [None, .5])
+def test_policy_comparison_requires_observed_binary_outcomes(unobserved):
+    frame = pd.DataFrame({"probability": [.1, .9], "target": [0, unobserved],
+                          "loan_amnt": [100, 100], "forgone_interest": [20, 20]})
+    with pytest.raises(ValueError):
+        compare_policies(frame, .4, .5, .5)
 
 
 def test_telemetry_persists_on_reconnect(client):

@@ -87,7 +87,8 @@
 .st-key-workspace_nav [role="radiogroup"] label::before { font-size: 1.05rem; }
 .st-key-workspace_nav [role="radiogroup"] > :nth-child(1) label::before { content: "tune"; }
 .st-key-workspace_nav [role="radiogroup"] > :nth-child(2) label::before { content: "analytics"; }
-.st-key-workspace_nav [role="radiogroup"] > :nth-child(3) label::before { content: "menu_book"; }
+.st-key-workspace_nav [role="radiogroup"] > :nth-child(3) label::before { content: "compare_arrows"; }
+.st-key-workspace_nav [role="radiogroup"] > :nth-child(4) label::before { content: "menu_book"; }
 .st-key-workspace_nav [role="radiogroup"] label [data-testid="stMarkdownContainer"] p {
     color: inherit;
     font: 600 .88rem/1.1 var(--sans);
@@ -294,6 +295,7 @@
             url("app/static/risk-terrain.webp");
     }
     .st-key-workspace_nav [role="radiogroup"] label { padding: .58rem .62rem; }
+    .st-key-workspace_nav [role="radiogroup"] label::before { display: none; }
 }
 @media (max-width: 680px) {
     [data-testid="stMainBlockContainer"] { padding: .7rem 1rem 2.5rem; }
@@ -332,6 +334,7 @@
 }
 @media (max-width: 440px) {
     [data-testid="stMainBlockContainer"] { padding-inline: .8rem; }
+    .st-key-workspace_nav [role="radiogroup"] label [data-testid="stMarkdownContainer"] p { font-size: .8rem; }
     [data-testid="stMarkdownContainer"] .score-hero p { max-width: 26ch; }
     .hero-facts .lg-symbol { font-size: .8rem; }
     .hero-facts li + li { border: 0; padding-left: 0 !important; }

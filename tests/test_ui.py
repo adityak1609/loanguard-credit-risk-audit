@@ -80,6 +80,29 @@ def test_streamlit_loads_scores_and_renders_each_section():
     assert app.slider(key="score_loan_amnt").value == 17500
 
 
+def test_policy_lab_cutoffs_and_loss_assumption_update_the_metrics():
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=45).run()
+    app.radio(key="section").set_value("Policy lab").run()
+    assert not app.exception
+    assert app.slider(key="policy_cutoff_a").value == 40
+    assert app.slider(key="policy_cutoff_b").value == 50
+    before = {metric.label: metric.value for metric in app.metric}
+
+    app.slider(key="policy_lgd").set_value(100.0).run()
+    assert not app.exception
+    after = {metric.label: metric.value for metric in app.metric}
+    assert after["Approval change"] == before["Approval change"]
+    assert after["Observed defaults in switched loans"] == before["Observed defaults in switched loans"]
+    assert after["Estimated cost change"] != before["Estimated cost change"]
+
+    app.slider(key="policy_cutoff_b").set_value(40).run()
+    assert not app.exception
+    same = {metric.label: metric.value for metric in app.metric}
+    assert same["Approval change"] == "0 loans"
+    assert same["Observed defaults in switched loans"] == "—"
+    assert same["Estimated cost change"] == "$0"
+
+
 def test_missing_bundle_and_reports_show_recovery_commands(monkeypatch):
     from ui.sections import audit, score
 

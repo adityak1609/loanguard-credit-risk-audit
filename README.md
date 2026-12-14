@@ -6,7 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/)
 
-**[Run the application](#run-the-app)** · **[Deploy and operate](docs/OPERATIONS.md)** ·
+**[Open the public demo](https://adityak1609.github.io/loanguard-credit-risk-audit/)** ·
+**[Run the full application](#run-the-app)** · **[Deploy and operate](docs/OPERATIONS.md)** ·
 **[Read the model card](MODEL_CARD.md)** ·
 **[See the technical details](TECHNICAL.md)** ·
 **[Interview walkthrough](docs/INTERVIEW_GUIDE.md)**
@@ -14,9 +15,9 @@
 LoanGuard is an audit of a credit-default model trained on more than 1.35 million
 LendingClub loans. The goal is not simply to produce a high score. It is to check
 whether the score is honest, usable, and reproducible. The application includes
-live synthetic scoring, seven interactive audit findings, and a method guide.
-The separate FastAPI service supports assessment, batch scoring, portfolio
-simulation, and monitoring.
+live synthetic scoring, a side-by-side policy lab, seven interactive audit
+findings, and a method guide. The separate FastAPI service supports assessment,
+batch scoring, portfolio simulation, and monitoring.
 
 [Watch the API walkthrough](docs/demo.gif)
 
@@ -120,6 +121,11 @@ Open the workspace at **http://localhost:8501**. The second command starts the
 optional API, with documentation at **http://localhost:8000/docs**. The workspace
 loads the verified bundle directly and uses the historical cost cutoff with a
 labelled illustrative review band. The API has its own serving policy and logs.
+
+Open **Policy lab** to compare two approval cutoffs on the same 3,000 held-out
+historical loans. Change either cutoff to see how many approvals switch and how
+many of those loans actually defaulted. Adjust loss given default to see how the
+estimated cost changes. The comparison uses historical outcomes and modeled costs.
 
 For [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy),
 select `streamlit_app.py` and Python 3.14. The workspace uses tracked artifacts

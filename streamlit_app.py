@@ -13,13 +13,13 @@ st.set_page_config(page_title="LoanGuard | Credit risk observatory",
 apply_style()
 st.session_state.setdefault("section", "Score")
 with st.container(key="workspace_nav"):
-    brand, navigation, repository = st.columns([1, 2, 1], gap="small", vertical_alignment="center")
+    brand, navigation, repository = st.columns([1, 2.5, 1], gap="small", vertical_alignment="center")
     with brand:
         st.markdown('<div class="wordmark"><span class="brand-mark" aria-hidden="true">'
                     '<i></i><i></i><i></i></span><span>LoanGuard</span></div>', unsafe_allow_html=True)
     with navigation:
         section = st.radio(
-            "Workspace", ["Score", "Audit", "Limits & method"], key="section",
+            "Workspace", ["Score", "Audit", "Policy lab", "Limits & method"], key="section",
             horizontal=True, label_visibility="collapsed",
         )
     with repository:
@@ -32,6 +32,9 @@ if section == "Score":
 elif section == "Audit":
     from ui.sections import audit
     audit.render()
+elif section == "Policy lab":
+    from ui.sections import policy
+    policy.render()
 else:
     from ui.sections import limits
     limits.render()

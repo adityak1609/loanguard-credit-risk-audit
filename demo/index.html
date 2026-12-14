@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Score a synthetic loan and compare two policies on historical LendingClub loans.">
+  <title>LoanGuard | Credit risk observatory</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./score.css">
+  <script type="module" src="./score.js"></script>
+  <script type="module" src="./policy.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="container masthead-inner">
+      <a class="wordmark" href="./" aria-label="LoanGuard home"><span class="brand-mark" aria-hidden="true"></span>LoanGuard</a>
+      <nav aria-label="Demo navigation">
+        <a href="#score">Score</a>
+        <a href="#policy">Compare policies</a>
+        <a class="repo" href="https://github.com/adityak1609/loanguard-credit-risk-audit">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="container">
+    <header class="hero">
+      <div class="hero-copy">
+        <h1>Credit risk <em>observatory</em></h1>
+        <p>Explore how a model scores a synthetic loan, then see how different approval cutoffs would have performed on historical loans.</p>
+        <a class="hero-action" href="#score">Try a loan scenario <span aria-hidden="true">↓</span></a>
+      </div>
+    </header>
+    <noscript><p class="notice">This demo requires JavaScript to score loans and compare policies.</p></noscript>
+    <section id="score" class="workspace" aria-labelledby="score-title">
+      <h2 id="score-title">Score a synthetic loan</h2>
+      <p role="status">Loading the model…</p>
+    </section>
+    <section id="policy" class="workspace" aria-labelledby="policy-title">
+      <header class="section-heading">
+        <h2 id="policy-title">Compare approval policies</h2>
+        <p id="policy-intro">Two cutoffs applied to the same held-out sample of resolved LendingClub loans. Each policy approves scores below its cutoff.</p>
+      </header>
+      <p id="policy-status" class="notice" role="status">Loading the historical comparison…</p>
+      <div id="policy-workspace" hidden>
+        <fieldset class="policy-controls" aria-describedby="policy-intro">
+          <legend class="visually-hidden">Approval rules and loss assumptions</legend>
+          <label class="policy-control control-a">
+            <span>Policy A cutoff <output id="cutoff-a-value">40%</output></span>
+            <input id="cutoff-a" type="range" min="0" max="100" step="1" value="40" aria-valuetext="40 percent">
+          </label>
+          <label class="policy-control control-b">
+            <span>Policy B cutoff <output id="cutoff-b-value">50%</output></span>
+            <input id="cutoff-b" type="range" min="0" max="100" step="1" value="50" aria-valuetext="50 percent">
+          </label>
+          <label class="policy-control control-loss">
+            <span>Loss given default <output id="loss-value">62.2%</output></span>
+            <input id="loss" type="range" min="0" max="100" step="0.1" value="62.2" aria-valuetext="62.2 percent" aria-describedby="loss-definition">
+            <small id="loss-definition">Share of principal assumed lost on a default.</small>
+          </label>
+        </fieldset>
+        <div class="policy-results">
+          <table class="policy-table">
+            <caption class="visually-hidden">Results under each approval cutoff</caption>
+            <thead><tr><th scope="col">Historical results</th><th scope="col">Policy A</th><th scope="col">Policy B</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Loans approved</th><td id="approved-a"></td><td id="approved-b"></td></tr>
+              <tr><th scope="row">Approval rate</th><td id="rate-a"></td><td id="rate-b"></td></tr>
+              <tr><th scope="row">Observed defaults among approvals</th><td id="defaults-a"></td><td id="defaults-b"></td></tr>
+              <tr><th scope="row">Modeled cost</th><td id="cost-a"></td><td id="cost-b"></td></tr>
+            </tbody>
+          </table>
+          <div class="policy-difference" aria-live="polite" aria-atomic="true">
+            <h3>What changes with Policy B</h3>
+            <p id="decision-difference"></p>
+            <p id="default-difference"></p>
+            <p id="cost-difference"></p>
+          </div>
+        </div>
+        <p class="method-note">Modeled cost combines principal loss on approved defaults and forgone interest on rejected loans that repaid. This historical simulation uses simplified cost assumptions.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="container footer">
+    <p>Educational demo. Loan scenarios use synthetic inputs. The full Streamlit audit, FastAPI service, and model documentation are in the <a href="https://github.com/adityak1609/loanguard-credit-risk-audit">GitHub repository</a>.</p>
+  </footer>
+</body>
+</html>

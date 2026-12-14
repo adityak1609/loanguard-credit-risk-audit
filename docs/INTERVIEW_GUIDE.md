@@ -49,6 +49,8 @@ Select **Prime** to see a **$10,000 loan at 7% over 36 months**, an estimated de
 
 Explain the result in three steps. The **probability** comes from the calibrated model. The **explanation** comes from SHAP, which expresses the feature contributions in raw log-odds. The **decision** comes from policy. Streamlit illustrates review from **30.6%** up to the **51%** historical cutoff. FastAPI uses the manifest's **41%–61%** review band and may also route out-of-reference applications to review. [Streamlit decision rule](../ui/sections/score.py) · [API policy](../src/loanguard/policy.py)
 
+Open **Policy lab** and compare cutoffs of **40%** and **50%** on the same 3,000 held-out historical loans. Point out which loans switch approval status and how many of them historically defaulted. Then change loss given default. The estimated cost changes while the approval counts stay fixed because the cutoffs and loan scores stay the same. [Portfolio calculation](../src/loanguard/portfolio.py)
+
 ## Questions to prepare for
 
 | Question | What the evidence shows |

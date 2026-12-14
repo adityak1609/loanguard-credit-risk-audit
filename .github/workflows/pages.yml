@@ -1,0 +1,60 @@
+name: Publish public demo
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pages.yml"
+      - "demo/**"
+      - "processed/**"
+      - "requirements.txt"
+      - "scripts/build_web_policy.py"
+      - "scripts/build_web_score.py"
+      - "scripts/check_web_score.mjs"
+      - "src/loanguard/**"
+      - "static/risk-terrain.webp"
+      - "ui/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/configure-pages@v5
+      - run: python -m pip install -r requirements.txt
+      - name: Build and verify the demo
+        run: |
+          mkdir public
+          cp demo/* static/risk-terrain.webp public/
+          python scripts/build_web_policy.py public/policy-data.json
+          python scripts/build_web_score.py public/score-data.json --fixtures "$RUNNER_TEMP/score-parity.json"
+          node scripts/check_web_score.mjs public/score-data.json "$RUNNER_TEMP/score-parity.json"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
