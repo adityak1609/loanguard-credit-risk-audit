@@ -1,3 +1,19 @@
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./fonts/bricolage-grotesque.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("./fonts/instrument-serif-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --ink: #201b34;
@@ -7,7 +23,9 @@
   --line: #e3ddec;
   --violet: #5638bd;
   --teal: #186a63;
-  font: 1rem/1.55 "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --sans: "Bricolage Grotesque", "Segoe UI", Arial, sans-serif;
+  --serif: "Instrument Serif", Georgia, serif;
+  font: 1rem/1.55 var(--sans);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -49,8 +67,8 @@ a:focus-visible, input:focus-visible, button:focus-visible, select:focus-visible
   background: linear-gradient(90deg, #140b25 0%, #140b25ee 32%, #160c2c38 100%), #1a112b url("./risk-terrain.webp") center right / cover;
 }
 .hero-copy { padding: clamp(1.4rem, 5vw, 4rem); max-width: 45rem; }
-.hero h1 { margin: 0 0 1.15rem; font-size: clamp(2.8rem, 7vw, 5.9rem); line-height: .93; letter-spacing: -.07em; }
-.hero em { display: block; color: #d5b6ff; font-family: Georgia, serif; font-weight: 400; letter-spacing: -.055em; }
+.hero h1 { margin: 0 0 1.15rem; font: 720 clamp(2.8rem, 7vw, 5.9rem)/.95 var(--sans); letter-spacing: -.045em; }
+.hero em { display: block; color: #d5b6ff; font: italic 400 1.16em/.92 var(--serif); letter-spacing: -.018em; }
 .hero p { max-width: 29rem; margin: 0 0 1.45rem; color: #eee5f7; font-size: clamp(.98rem, 1.6vw, 1.14rem); }
 .hero-action {
   display: inline-flex;

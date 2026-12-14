@@ -13,7 +13,7 @@ def show(chart: alt.Chart | alt.LayerChart, title, description, *, height=240):
         chart.properties(
             description=description, height=height,
         )
-        .configure(background="transparent", font="Inter, Arial, sans-serif")
+        .configure(background="transparent", font="Bricolage Grotesque, Arial, sans-serif")
         .configure_view(stroke=None)
         .configure_axis(labelColor=MUTED, titleColor=INK, labelFontSize=11,
                         labelPadding=6, titleFontWeight=500, titlePadding=12,

@@ -9,9 +9,21 @@ secondaryBackgroundColor = "#FFFFFF"
 textColor = "#201C34"
 borderColor = "#DFDEE9"
 linkColor = "#5B3AC3"
-font = "sans-serif"
-headingFont = "sans-serif"
+font = "'Bricolage Grotesque', sans-serif"
+headingFont = "'Bricolage Grotesque', sans-serif"
 codeFont = "monospace"
 baseFontSize = 16
 baseRadius = "12px"
 showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "Bricolage Grotesque"
+url = "app/static/fonts/bricolage-grotesque.woff2"
+weight = "200 800"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Instrument Serif"
+url = "app/static/fonts/instrument-serif-italic.woff2"
+weight = 400
+style = "italic"

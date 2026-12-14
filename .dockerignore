@@ -25,6 +25,8 @@
 !assets/**
 !static/
 !static/risk-terrain.webp
+!static/fonts/
+!static/fonts/**
 !.streamlit/
 !.streamlit/**
 **/__pycache__/

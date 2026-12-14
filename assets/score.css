@@ -152,7 +152,7 @@
     color: var(--ink);
     font: 560 clamp(3.25rem, 5vw, 4.35rem)/.98 var(--sans);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -.08em;
+    letter-spacing: -.032em;
 }
 .score-estimate .probability span { font-size: .49em; letter-spacing: -.06em; color: #706484; }
 .score-delta { color: #65597a; font: 500 .73rem/1.4 var(--mono); }

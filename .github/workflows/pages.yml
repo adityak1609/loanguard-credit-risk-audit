@@ -12,6 +12,7 @@ on:
       - "scripts/check_web_score.mjs"
       - "src/loanguard/**"
       - "static/risk-terrain.webp"
+      - "static/fonts/**"
       - "ui/**"
   workflow_dispatch:
 permissions:
@@ -38,6 +39,7 @@ jobs:
         run: |
           mkdir public
           cp demo/* static/risk-terrain.webp public/
+          cp -r static/fonts public/
           python scripts/build_web_policy.py public/policy-data.json
           python scripts/build_web_score.py public/score-data.json --fixtures "$RUNNER_TEMP/score-parity.json"
           node scripts/check_web_score.mjs public/score-data.json "$RUNNER_TEMP/score-parity.json"

@@ -4,7 +4,8 @@
     --line: #dfdee9;
     --violet: #6543d9;
     --paper: #f6f6fa;
-    --sans: Inter, "Source Sans 3", "Source Sans Pro", Arial, sans-serif;
+    --sans: "Bricolage Grotesque", "Segoe UI", Arial, sans-serif;
+    --serif: "Instrument Serif", Georgia, serif;
     --mono: "IBM Plex Mono", "Source Code Pro", Consolas, monospace;
 }
 [data-testid="stAppViewContainer"] { background: var(--paper); }
@@ -36,7 +37,7 @@
     gap: .55rem;
     color: var(--ink);
     font: 750 1.62rem/1 var(--sans);
-    letter-spacing: -.065em;
+    letter-spacing: -.045em;
 }
 .brand-mark {
     display: flex;
@@ -160,16 +161,16 @@
     margin: 0;
     padding: 0;
     color: #fff;
-    font: 630 clamp(3.25rem, 4.95vw, 4.5rem)/.97 var(--sans);
-    letter-spacing: -.064em;
+    font: 690 clamp(3.25rem, 4.95vw, 4.5rem)/.97 var(--sans);
+    letter-spacing: -.046em;
 }
 [data-testid="stMarkdownContainer"] .score-hero h1 { margin: 1.05rem 0 .65rem; }
 .page-hero h1 [data-testid="stHeaderActionElements"] { display: none; }
 .score-hero h1 em {
     display: block;
     color: #d4b3ff;
-    font: italic 400 1.08em/.99 Georgia, "Times New Roman", serif;
-    letter-spacing: -.057em;
+    font: italic 400 1.17em/.91 var(--serif);
+    letter-spacing: -.018em;
 }
 [data-testid="stMarkdownContainer"] .page-hero p {
     max-width: 48ch;
@@ -265,7 +266,7 @@
     color: var(--ink);
     font: 610 clamp(1.7rem, 2.55vw, 2.5rem)/1 var(--sans);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -.065em;
+    letter-spacing: -.036em;
 }
 .spark-bars {
     display: flex;
