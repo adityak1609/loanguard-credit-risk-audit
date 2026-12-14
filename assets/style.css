@@ -282,6 +282,7 @@
 
 @media (max-width: 980px) {
     [data-testid="stMainBlockContainer"] { padding-inline: 1.5rem; }
+    .st-key-workspace_nav [role="radiogroup"] label::before { display: none; }
     .kpi-content { padding: .8rem; gap: .7rem; }
     .kpi-content dt { font-size: .78rem; }
     .spark-bars { flex-basis: 2rem; }
@@ -295,7 +296,6 @@
             url("app/static/risk-terrain.webp");
     }
     .st-key-workspace_nav [role="radiogroup"] label { padding: .58rem .62rem; }
-    .st-key-workspace_nav [role="radiogroup"] label::before { display: none; }
 }
 @media (max-width: 680px) {
     [data-testid="stMainBlockContainer"] { padding: .7rem 1rem 2.5rem; }
